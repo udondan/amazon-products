@@ -1,0 +1,39 @@
+---
+# Server definition for the Docker MCP Toolkit.
+# Add it to a profile with `mise run docker-register` (see README, section Docker MCP Toolkit).
+name: amazon-products
+type: server
+image: udondan/amazon-products:latest
+title: Amazon Products (unofficial)
+description: Search Amazon and read product details, offers, sellers and reviews (read-only)
+secrets:
+  - name: amazon-products.username
+    env: AMAZON_USERNAME
+    example: you@example.com
+    description: Amazon username, for the login tool (optional, see README, section Signing in)
+  - name: amazon-products.password
+    env: AMAZON_PASSWORD
+    example: your-password
+    description: Amazon password, for the login tool (optional)
+  - name: amazon-products.otp_secret_key
+    env: AMAZON_OTP_SECRET_KEY
+    example: your-otp-secret-key
+    description: Secret key of the authenticator app, so login needs no one-time password (optional)
+env:
+  - name: AMAZON_DOMAIN
+    value: "{{amazon-products.domain}}"
+  - name: AMAZON_PRODUCTS_LANGUAGE
+    value: "{{amazon-products.language}}"
+volumes:
+  - "amazon-products:/data"
+config:
+  - name: amazon-products
+    description: Site and language (optional)
+    type: object
+    properties:
+      domain:
+        type: string
+        description: The Amazon site, e.g. amazon.de; default amazon.com
+      language:
+        type: string
+        description: english (default) or native, the site's own language (amazon.de only)

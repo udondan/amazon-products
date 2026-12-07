@@ -14,3 +14,5 @@ ignores:
   - CHANGELOG.md
   - .venv/**
   - .claude/**
+  # The report of mise run lint-tools, written by tdqs.
+  - tdqs.md

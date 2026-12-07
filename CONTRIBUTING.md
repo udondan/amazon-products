@@ -11,6 +11,10 @@ mise run install    # uv sync --locked
 mise run lint       # ruff check, ruff format --check and mypy (strict)
 mise run lint-fix   # ruff check --fix and ruff format
 mise run test       # pytest
+mise run lint-tools # the quality of the MCP tool descriptions (tdqs), writes the report tdqs.md
+mise run server     # the MCP server over stdio
+mise run inspect    # the MCP Inspector, connected to the server
+mise run docker     # build the image and add it to the Docker MCP Toolkit profile amazon-products
 ```
 
 Without mise, run the same commands with uv: `uv sync`, `uv run ruff check .`, `uv run ruff format --check .`,
@@ -33,6 +37,10 @@ are fast and need neither network nor secrets, so findings show up before the pu
 - `qlty check --all` and the qlty smells that are new against `origin/main`, like CI.
 
 It needs the virtual environment of `mise run install`. The tests, the build, the link check and CodeQL are left to CI.
+
+CI only runs a job if its files changed (the filters of the job `changes` in `.github/workflows/test.yml`). Add a new
+file that a job depends on to its filter. The Docker job builds the image and lists its tools through the gateway of
+the Docker MCP Toolkit; the job server-json validates `server.json` for the MCP Registry.
 
 The package supports Python 3.11.5 and later. CI runs the tests with Python 3.11 and 3.14.
 
@@ -96,7 +104,8 @@ can share it with other packages.
 
 Pull requests are squash merged with their title as the commit message, so the title must be a conventional commit
 too. The Conventional PR Title workflow checks it. [release-please](https://github.com/googleapis/release-please)
-creates the releases and the changelog from these commits, and a release is published to PyPI.
+creates the releases and the changelog from these commits, and a release is published to PyPI, to Docker Hub and
+to the MCP Registry. release-please also sets the version in `server.json`.
 
 ## Fixtures
 

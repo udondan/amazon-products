@@ -26,11 +26,23 @@ On top of that:
 ## Architecture
 
 The package searches Amazon (pages in English, or with `--language native` in German on amazon.de) and outputs the results and the filters of the results page, the
-details of products, their reviews, all offers of a product and the profiles of sellers, as JSON or text. Login and the session come from the `amazon-auth` dependency.
+details of products, their reviews, all offers of a product and the profiles of sellers, as JSON or text, on the
+command line or as the tools of an MCP server. Login and the session come from the `amazon-auth` dependency.
 
 - `cli.py`: click group, entry point `amazon-products`. `login`, `logout` and `check-session` are amazon-auth's
   commands, re-exported. `search`, `filters`, `product`, `reviews`, `offers` and `seller` build a `ProductsClient`. `_Group` turns the errors into messages
-  with hints (sign in, wait).
+  with hints (sign in, wait). `mcp` starts the MCP server with the options of the group.
+- `options.py`: what the CLI and the MCP server share: the choices of the options, the `SearchQuery` and the filters
+  of offers and reviews from the options (`build_query`, `offer_filters`, `review_filters`), the error messages with
+  their hints (`error_message`) and the lines of a partial result (`partial_messages`).
+- `mcp_server.py`: the MCP server (`mcp` SDK, stdio). One tool per command but `logout`, with the options as
+  parameters and `response_format` (`json` as `--json`, `text` as the CLI); `search`, `filters` and `reviews` take
+  `**options` and declare their parameters with `_options`. The client is synchronous, so each call
+  runs in a thread, one at a time. stdout carries the protocol: amazon-auth writes to stderr (`StderrIO`), and its
+  prompts fail in every tool but `login`.
+- `mcp_sign_in.py`: the `login` tool (`SignIns`). It signs in with Playwright if it can open a window, otherwise with
+  the credentials of the environment in a thread (`SignIn`) whose questions go to the user as elicitations: during the
+  call on older protocol versions, as an `InputRequiredResult` from 2026-07-28 on.
 - `pages.py` → `PageLoader`: all HTTP. It checks every URL and redirect against the read-only allow-list (`post`
   against `READ_ONLY_FORMS`, without following redirects), waits `delay` (plus up to
   half of it at random) between requests, sends the headers of a navigation within the site, detects the bot

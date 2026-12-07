@@ -35,8 +35,8 @@ jobs:
     secrets:
       update-token: ${{ secrets.OVERRIDE_TOKEN }}
 
-  # The tests and the build only run if code or build config changed. Skipped
-  # outside of pull requests, so pushes to main always run them.
+  # The tests, the build and the Docker job only run if code or build config
+  # changed. Skipped outside of pull requests, so pushes to main always run them.
   changes:
     needs: boarding-gate
     # Fail instead of skip if boarding-gate failed, see the test job.
@@ -50,6 +50,8 @@ jobs:
       codeql-actions: ${{ steps.filter.outputs.codeql-actions }}
       codeql-python: ${{ steps.filter.outputs.codeql-python }}
       code: ${{ steps.filter.outputs.code }}
+      docker: ${{ steps.filter.outputs.docker }}
+      server: ${{ steps.filter.outputs.server }}
     steps:
       - name: Check turn
         if: needs.boarding-gate.result == 'failure' || needs.boarding-gate.result == 'cancelled'
@@ -80,6 +82,19 @@ jobs:
               - uv.lock
               - mise.toml
               - codecov.yml
+              - .github/workflows/test.yml
+            docker:
+              - Dockerfile
+              - .dockerignore
+              - docker-mcp.yml
+              - amazon_products/**
+              - mise.toml
+              - pyproject.toml
+              - uv.lock
+              - .python-version
+              - .github/workflows/test.yml
+            server:
+              - server.json
               - .github/workflows/test.yml
 
   test:
@@ -117,6 +132,16 @@ jobs:
 
       - name: Lint
         run: mise run lint
+
+      # Tool Definition Quality Score (TDQS) of Glama, see the task lint-tools.
+      # The tool descriptions don't depend on the Python version.
+      - name: Lint the MCP tool descriptions
+        if: matrix.python == '3.14'
+        run: |
+          status=0
+          mise run lint-tools || status=$?
+          cat tdqs.md >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
 
       - name: Test
         run: mise run test-coverage
@@ -183,6 +208,103 @@ jobs:
 
       - name: Build
         run: uv build
+
+  # Builds the image and runs it the way the Docker MCP Toolkit does, through
+  # a profile and the gateway. Needs no Amazon account: the server starts
+  # without a session, and listing the tools sends no request to Amazon. Only
+  # runs if the tests passed or were skipped because only Docker files changed.
+  docker:
+    name: Docker
+    needs: [boarding-gate, changes, test]
+    # Fail instead of skip if boarding-gate failed, see the test job.
+    if: >-
+      ${{ !cancelled()
+      && (needs.changes.result == 'skipped' || (needs.changes.result == 'success' && needs.changes.outputs.docker == 'true'))
+      && (needs.test.result == 'success' || needs.test.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Check turn
+        if: needs.boarding-gate.result == 'failure' || needs.boarding-gate.result == 'cancelled'
+        run: exit 1
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          install_args: uv github:docker/mcp-gateway
+
+      - name: Install the docker mcp plugin
+        run: |
+          mkdir -p ~/.docker/cli-plugins
+          ln -s "$(mise which docker-mcp)" ~/.docker/cli-plugins/docker-mcp
+          docker mcp version
+
+      - run: mise run docker-build
+
+      - name: Run the CLI in the image
+        run: |
+          docker run --rm udondan/amazon-products --version
+          docker run --rm udondan/amazon-products --help
+
+      - run: mise run docker-register ci
+
+      # The gateway only verifies signatures of images under mcp/, and finds
+      # the locally built image without pulling it.
+      - name: List the tools through the gateway
+        run: |
+          docker mcp gateway run --profile ci --dry-run --verbose 2>&1 | tee gateway.log
+          grep -E "amazon-products: \([1-9][0-9]* tools\)" gateway.log
+
+  # Validates server.json for the MCP Registry, with the mcp-publisher version
+  # that publishes it (publish.yml).
+  server-json:
+    name: Validate server.json
+    needs: [boarding-gate, changes]
+    # Fail instead of skip if boarding-gate failed, see the test job.
+    if: ${{ !cancelled() && (needs.changes.result == 'skipped' || (needs.changes.result == 'success' && needs.changes.outputs.server == 'true')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    env:
+      MCP_PUBLISHER_VERSION: v1.8.16
+    steps:
+      - name: Check turn
+        if: needs.boarding-gate.result == 'failure' || needs.boarding-gate.result == 'cancelled'
+        run: exit 1
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      # Pinned release, verified against its Sigstore bundle before use.
+      - name: Download and verify mcp-publisher
+        run: |
+          set -euo pipefail
+          os="$(uname -s | tr '[:upper:]' '[:lower:]')"
+          arch="$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')"
+          archive="mcp-publisher_${os}_${arch}.tar.gz"
+          base_url="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
+
+          curl --fail --location --silent --show-error --output "$archive" "$base_url/$archive"
+          curl --fail --location --silent --show-error --output "$archive.sigstore.json" "$base_url/$archive.sigstore.json"
+          cosign verify-blob \
+            --bundle "$archive.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "$archive"
+          tar xzf "$archive" mcp-publisher
+          rm -f "$archive" "$archive.sigstore.json"
+
+      - name: Validate server.json
+        run: ./mcp-publisher validate server.json
 
   # A reusable workflow can't get a Check turn step. If boarding-gate failed,
   # it is skipped and the required job fails on the result of boarding-gate.
@@ -251,7 +373,7 @@ jobs:
   # One status check for the ruleset, whatever jobs are added later.
   required:
     runs-on: ubuntu-latest
-    needs: [boarding-gate, changes, test, coverage, build, lint, qlty, codeql]
+    needs: [boarding-gate, changes, test, coverage, build, docker, server-json, lint, qlty, codeql]
     if: always()
     steps:
       - name: Check result

@@ -23,6 +23,10 @@ exclude = [
   '^https://github\.com/udondan/amazon-products/blob/main/',
   # Workflows: one added in the same pull request only resolves once merged.
   '^https://github\.com/udondan/amazon-products/actions/workflows/',
+  # The image page only exists once the first release is pushed to Docker Hub.
+  '^https://hub\.docker\.com/r/udondan/amazon-products',
+  # Glama lists the server only once it has indexed it.
+  '^https://glama\.ai/mcp/servers/udondan/amazon-products',
   # The qlty.sh project page sends anonymous visitors to its sign-in page.
   '^https://qlty\.sh/gh/udondan/projects/amazon-products',
 ]

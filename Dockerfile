@@ -1,0 +1,46 @@
+# Needs the wheel in dist/: run `mise run docker-build`, or `uv build` before
+# `docker build`.
+FROM python:3.15-alpine AS builder
+
+COPY --from=ghcr.io/astral-sh/uv:0.13.12 /uv /usr/local/bin/uv
+ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never UV_PROJECT_ENVIRONMENT=/opt/venv
+
+WORKDIR /src
+COPY pyproject.toml uv.lock ./
+# Runtime dependencies exactly as locked, hashes checked. No dev group, and no
+# browser extra: the image has no display to open a browser window on.
+RUN uv sync --frozen --no-dev --no-install-project
+COPY dist/*.whl /tmp/
+RUN uv pip install --python /opt/venv/bin/python --no-deps /tmp/*.whl
+
+
+FROM python:3.15-alpine
+
+LABEL com.docker.desktop.mcp="true"
+LABEL com.docker.desktop.mcp.name="amazon-products"
+
+# Same base image, so the venv's python symlink resolves.
+COPY --from=builder /opt/venv /opt/venv
+ENV PATH=/opt/venv/bin:$PATH
+
+# pip isn't needed at runtime, and its vendored copies of urllib3, msgpack
+# and setuptools show up in vulnerability scans. apk upgrade pulls fixes for
+# Alpine packages released after the base image.
+# /data is the home of the unprivileged user, so a volume mounted there is
+# writable.
+RUN apk upgrade --no-cache \
+    && /usr/local/bin/python -m pip uninstall -y pip \
+    && rm -rf /usr/local/lib/python3.*/ensurepip \
+    && adduser -D -H -h /data -u 10001 amazon && mkdir /data && chown amazon:amazon /data
+# Numeric UID so the host can resolve it (hadolint DL3066).
+USER 10001
+
+# The session saved by `login` lives in ~/.config/amazonorders, the pages that
+# could not be read in the cache. A volume on /data keeps them between runs.
+ENV HOME=/data XDG_CACHE_HOME=/data/.cache
+
+# `docker run udondan/amazon-products <command>` runs the CLI; without a
+# command the image starts the MCP server, which is what the Docker MCP Toolkit
+# expects.
+ENTRYPOINT ["amazon-products"]
+CMD ["mcp"]
