@@ -1,0 +1,50 @@
+# AGENTS.md
+
+Guidance for coding agents working in this repository. `CLAUDE.md` is a symlink to this file.
+
+## Rules
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md) first. It applies to agents in full: setup and commands (`mise run lint`,
+`mise run test`, a single test with `uv run pytest tests/<file>.py -k <name>`), tests and fixtures, coverage, the rules
+for requests to Amazon and for personal data, documentation, and commit types. The points that matter most:
+
+- Run `mise run hooks` before the first commit, and never bypass the git hooks with `--no-verify`.
+- The client is strictly read-only: `GET` requests only, and only to URLs of the allow-list `READ_ONLY_URLS` in
+  `amazon_products/pages.py`. Only add pages that are read.
+- Never commit, paste or attach real pages. Only fixtures made with `scripts/extract_fixtures.py` go in
+  `tests/fixtures/<tld>/`.
+- Keep `README.md` in step with every change to the CLI, the JSON output or the library API.
+
+On top of that:
+
+- Never run the CLI against Amazon unless you are asked to. Tests and checks run offline.
+- Never try to solve or get around Amazon's bot protection (the AWS WAF challenge) or a captcha. The client reports
+  them as errors; a signed-in session is the way through.
+- mypy is strict and covers only `amazon_products/`. ruff's line length is 119.
+
+## Architecture
+
+The package searches Amazon (English pages only) and outputs the results and the filters of the results page as JSON
+or text. Login and the session come from the `amazon-auth` dependency.
+
+- `cli.py`: click group, entry point `amazon-products`. `login`, `logout` and `check-session` are amazon-auth's
+  commands, re-exported. `search` and `filters` build a `ProductsClient`. `_Group` turns the errors into messages
+  with hints (sign in, wait).
+- `pages.py` → `PageLoader`: all HTTP. It checks every URL against the read-only allow-list, waits `delay` (plus up to
+  half of it at random) between requests, sends the headers of a navigation within the site, detects the bot
+  protection (WAF challenge with status 202, block page with 503), missing pages (404) and sign-in redirects, retries
+  a page once (`load_page`) and saves failed and debug pages.
+- `client.py` → `ProductsClient`. `search()` resolves the named filters of the `SearchQuery` (`_refinements`: up to
+  `MAX_RESOLVE_ROUNDS` loads of the first results page, a brand falls back to `p_89:<name>`), then loads the pages.
+  Only a failure of the first page is fatal.
+- `query.py`: the search URL (`k`, `i`, `rh`, `s`, `page`), the fixed `rh` values (node, price, sellers, raw values)
+  and the lookup of named filters in the filter groups of a page.
+- `parse/`: pure functions from HTML to models, with no requests. All CSS selectors are in `parse/selectors.py`.
+- `locales/`: texts and number formats of the English pages (`en.py`, built on `base.py`), and the currency per site
+  (`SITE_CURRENCIES`). One locale serves every site with English pages.
+- `models.py` holds the dataclasses. `serialize.py` turns them into JSON (amounts as decimal strings). `text.py` does
+  the plain-text output.
+
+Error model: a failure of the first results page, an unresolved filter, the bot protection, a captcha and an expired
+session are fatal (exit 1). A later results page that fails twice ends the search with a `ParseError` in
+`parse_errors` (exit 2, partial result). The page is saved to `~/.cache/amazon-products/failed/`.
