@@ -27,6 +27,19 @@ DE_SEARCH_PAGE_2 = "de/search-page-2.html"
 DE_SEARCH_FILTERED = "de/search-filtered.html"
 #: The first results page of "usb c cable" on amazon.com, anonymous from Germany, so the prices are in EUR.
 COM_SEARCH = "com/search.html"
+#: An Anker cable on amazon.de, sold by AnkerDirect DE, shipped by Amazon, with a promotion, variations and reviews.
+DE_PRODUCT = "de/product.html"
+DE_PRODUCT_ASIN = "B0DXDTX47W"
+#: An Amazon Basics cable on amazon.de, sold and shipped by Amazon, with a "10% off" promotion.
+DE_PRODUCT_AMAZON = "de/product-amazon.html"
+#: A cable on amazon.de with a coupon.
+DE_PRODUCT_COUPON = "de/product-coupon.html"
+#: A cable on amazon.de with a limited time deal: list price, savings and three variation rows.
+DE_PRODUCT_DEAL = "de/product-deal.html"
+#: An Anker cable on amazon.com, anonymous from Germany: EUR prices, the product overview table and two deliveries.
+COM_PRODUCT = "com/product.html"
+#: A cable on amazon.com that cannot be shipped to Germany: no price and no offer.
+COM_PRODUCT_UNAVAILABLE = "com/product-unavailable.html"
 #: The values of the filters of :data:`DE_SEARCH`.
 DE_PRIME = "p_85:20943776031"
 DE_FOUR_STARS = "p_72:419117031"

@@ -1,9 +1,9 @@
 #!/usr/bin/env python
-"""Reduce raw search results pages to test fixtures without personal data.
+"""Reduce raw search results and product pages to test fixtures without personal data.
 
 A raw page, e.g. from ``amazon-products --debug``, holds the name and address of a signed-in customer, the products
 they bought, session tokens and tracking IDs. Instead of replacing those, this script builds a new page from the parts
-the parser reads, and leaves out everything else:
+the parser reads, and leaves out everything else. Of a search results page:
 
 * the departments of the search box (``#searchDropdownBox``) and the sort orders (``#s-result-sort-select``)
 * the filters (``#s-refinements``)
@@ -11,8 +11,13 @@ the parser reads, and leaves out everything else:
 * the search results, without the "Purchased …" badges
 * the link to the next page
 
+Of a product page (one with ``#productTitle``): the parts of :data:`PRODUCT_PARTS`, i.e. title, brand, categories,
+prices, the buy box without the delivery address, ratings, features, details, variations, images and the reviews.
+The names of the reviewers are replaced by ``Reviewer 1``, ``Reviewer 2`` and so on, their profile links dropped.
+
 Scripts, styles, comments and all attributes the parser does not read are dropped. Links keep their path without
-the product name and only the query parameters of a search (``k``, ``i``, ``rh``, ``s``, ``page``).
+the product name and only the query parameters the parser reads (``k``, ``i``, ``rh``, ``s``, ``page``, ``node``,
+``seller``).
 
 Afterwards every page is checked with ``privacy_scan.py`` and against the values of the cookie jars, so session
 tokens cannot survive. Always check the pages yourself as well.
@@ -61,11 +66,54 @@ KEEP_ATTRIBUTES = {
     "data-component-type",
     "data-cy",
     "data-a-strike",
+    "data-hook",
+    "data-old-hires",
+    "data-initiallyselected",
+    "data-initiallyunavailable",
+    "aria-hidden",
+    "alt",
 }
+#: The parts of a product page the parser reads, in the order they are written. A part within one written before
+#: is not found again, it moved with that one.
+PRODUCT_PARTS = [
+    "#wayfinding-breadcrumbs_feature_div",
+    selectors.PRODUCT_TITLE,
+    *selectors.PRODUCT_BYLINE,
+    "#acrPopover",
+    selectors.PRODUCT_RATING_COUNT,
+    selectors.PRODUCT_BOUGHT_PAST_MONTH,
+    "#acBadge_feature_div",
+    selectors.PRODUCT_PRICE_BLOCK,
+    "#corePrice_feature_div",
+    "#corePrice_desktop",
+    selectors.PRODUCT_DEAL,
+    "#promoPriceBlockMessage_feature_div",
+    selectors.PRODUCT_COUPON,
+    selectors.PRODUCT_AVAILABILITY,
+    selectors.PRODUCT_DELIVERY,
+    selectors.PRODUCT_FASTEST_DELIVERY,
+    selectors.PRODUCT_SELLER,
+    selectors.PRODUCT_SHIPS_FROM,
+    selectors.PRODUCT_SELLER_LINK,
+    "#aod-ingress-link",
+    "#olpLinkWidget_feature_div",
+    selectors.PRODUCT_MAIN_IMAGE,
+    "#altImages",
+    "#feature-bullets",
+    selectors.PRODUCT_DESCRIPTION,
+    "#productOverview_feature_div",
+    "#prodDetails",
+    "#detailBullets_feature_div",
+    "#histogramTable",
+]
+#: Parts of a product page of which there are several
+PRODUCT_LISTS = [selectors.PRODUCT_VARIATIONS, selectors.PRODUCT_REVIEW]
 #: Badges of products the customer bought
 PERSONAL = ["[id$='-past-purchased']"]
-#: Query parameters of a search, all others are tracking values
-KEEP_PARAMETERS = {"k", "i", "rh", "s", "page"}
+#: The pictures of reviewers
+REVIEWER_AVATARS = ".a-profile-avatar"
+#: Query parameters the parser reads, all others are tracking values
+KEEP_PARAMETERS = {"k", "i", "rh", "s", "page", "node", "seller"}
 #: The language and product name before /dp/ in a product link, e.g. "/-/en/Product-Name/dp/B0..."
 LINK_TITLE_RE = re.compile(r"^/.*?/(?=dp/)")
 #: The tracking part of a path
@@ -78,6 +126,9 @@ def extract(html: str) -> str:
     body = page.body
     if body is None:
         raise ValueError("The new page has no body")
+    if raw.select_one(selectors.PRODUCT_TITLE) is not None:
+        extract_product(raw, body)
+        return page.decode(formatter="html5")
     for selector in PARTS:
         if (part := raw.select_one(selector)) is not None:
             body.append(clean(part))
@@ -88,6 +139,27 @@ def extract(html: str) -> str:
         slot.append(clean(next_page))
     body.append(slot)
     return page.decode(formatter="html5")
+
+
+def extract_product(raw: BeautifulSoup, body: Tag) -> None:
+    for selector in PRODUCT_PARTS:
+        if (part := raw.select_one(selector)) is not None:
+            body.append(clean(part))
+    for selector in PRODUCT_LISTS:
+        for part in raw.select(selector):
+            body.append(clean(part))
+    anonymize_reviewers(body)
+
+
+def anonymize_reviewers(body: Tag) -> None:
+    """Replace the names of reviewers by placeholders, and drop their pictures and the links to their profiles."""
+    for tag in body.select(REVIEWER_AVATARS):
+        tag.decompose()
+    for number, review in enumerate(body.select(selectors.PRODUCT_REVIEW), 1):
+        for name in review.select(selectors.PRODUCT_REVIEW_AUTHOR):
+            name.string = f"Reviewer {number}"
+        for link in review.select("a[href*='/profile/'], a[href*='amzn1.account']"):
+            del link["href"]
 
 
 def clean(part: Tag) -> Tag:

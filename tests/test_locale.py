@@ -1,3 +1,4 @@
+import datetime
 from decimal import Decimal
 
 import pytest
@@ -5,7 +6,7 @@ import pytest
 from amazon_products.exceptions import ProductsError
 from amazon_products.locales import get_locale, tld_of
 from amazon_products.locales.base import ProductsLocale, normalize_space
-from amazon_products.models import Condition, Money
+from amazon_products.models import BestSellersRank, Condition, Money
 
 
 @pytest.mark.parametrize(
@@ -99,3 +100,73 @@ def test_texts(de: ProductsLocale) -> None:
     assert de.is_condition("Renewed", Condition.RENEWED)
     assert de.is_condition("Refurbished", Condition.RENEWED)
     assert not de.is_condition("Used", Condition.NEW)
+
+
+def test_product_texts(de: ProductsLocale) -> None:
+    assert de.parse_histogram_row("90 percent of reviews have 5 stars") == (5, 90)
+    assert de.parse_histogram_row("0 percent of reviews have 1 star") == (1, 0)
+    assert de.parse_histogram_row("5 stars") is None
+    assert de.parse_histogram_row(None) is None
+    assert de.brand_of_byline("Visit the  Anker Store") == "Anker"
+    assert de.brand_of_byline("Brand: Amazon Basics") == "Amazon Basics"
+    assert de.brand_of_byline("Anker") is None
+    assert de.brand_of_byline(None) is None
+    assert de.parse_best_sellers_rank("#1,234 in Electronics (See Top 100 in Electronics)") == BestSellersRank(
+        1234, "Electronics"
+    )
+    assert de.parse_best_sellers_rank("7 in USB Cables") == BestSellersRank(7, "USB Cables")
+    assert de.parse_best_sellers_rank("Not ranked") is None
+    assert de.parse_best_sellers_rank(None) is None
+    assert de.is_ships_from_and_sold_by("Ships from and sold by")
+    assert de.is_ships_from_and_sold_by("Shipper / Seller")
+    assert not de.is_ships_from_and_sold_by("Sold by")
+    assert not de.is_ships_from_and_sold_by(None)
+
+
+def test_parse_best_sellers_rank_without_number(de: ProductsLocale, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(de, "parse_int", lambda text: None)
+    assert de.parse_best_sellers_rank("#7 in USB Cables") is None
+
+
+@pytest.mark.parametrize(
+    ("text", "date"),
+    [
+        ("3 December 2026", datetime.date(2026, 12, 3)),
+        ("12 Mar. 2019", datetime.date(2019, 3, 12)),
+        ("December 3, 2026", datetime.date(2026, 12, 3)),
+        ("Sept 1, 2020", datetime.date(2020, 9, 1)),
+        ("may 5, 2021", datetime.date(2021, 5, 5)),
+        ("31 February 2026", None),
+        ("3 Foo 2026", None),
+        ("3 De 2026", None),
+        ("yesterday", None),
+        (None, None),
+        ("", None),
+    ],
+)
+def test_parse_date(de: ProductsLocale, text: str | None, date: datetime.date | None) -> None:
+    assert de.parse_date(text) == date
+
+
+def test_parse_review_date(de: ProductsLocale) -> None:
+    assert de.parse_review_date("Reviewed in the United States on December 3, 2026") == (
+        "the United States",
+        datetime.date(2026, 12, 3),
+    )
+    assert de.parse_review_date("Reviewed in Germany on someday") == ("Germany", None)
+    assert de.parse_review_date("Top review") == (None, None)
+    assert de.parse_review_date(None) == (None, None)
+
+
+@pytest.mark.parametrize(
+    ("text", "count"),
+    [
+        ("One person found this helpful", 1),
+        ("6 people found this helpful", 6),
+        ("1,234 people found this helpful", 1234),
+        ("Helpful", 0),
+        (None, 0),
+    ],
+)
+def test_parse_helpful_count(de: ProductsLocale, text: str | None, count: int) -> None:
+    assert de.parse_helpful_count(text) == count

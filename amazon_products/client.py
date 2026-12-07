@@ -1,7 +1,9 @@
-"""The client of the library: search Amazon and read its filters."""
+"""The client of the library: search Amazon, read its filters and the details of products."""
 
 import logging
+import re
 from functools import partial
+from urllib.parse import urlparse
 
 from amazonauth.session import AmazonSession
 from bs4 import BeautifulSoup
@@ -12,6 +14,7 @@ from amazon_products.locales import get_locale
 from amazon_products.models import (
     FilterGroup,
     ParseError,
+    Product,
     SearchFilters,
     SearchPage,
     SearchQuery,
@@ -20,13 +23,16 @@ from amazon_products.models import (
 )
 from amazon_products.pages import PageLoader
 from amazon_products.parse.filters import parse_categories, parse_sorts
-from amazon_products.parse.search import parse_search_page
+from amazon_products.parse.product import parse_product_page
+from amazon_products.parse.search import ASIN, parse_search_page
 
 logger = logging.getLogger(__name__)
 
 #: The most rounds of loading a results page to resolve named filters. Some groups (e.g. the brands of a
 #: department) only show up after other filters are applied.
 MAX_RESOLVE_ROUNDS = 3
+#: The ASIN in the path of a product's URL, e.g. ``/Anker-Cable/dp/B0DXDTX47W/ref=sr_1_1``.
+PRODUCT_PATH_ASIN = re.compile(r"/(?:dp|gp/product|gp/aw/d)/(?P<asin>[A-Z0-9]{10})(?:[/?]|$)")
 
 
 class ProductsClient:
@@ -117,6 +123,41 @@ class ProductsClient:
         if filters is None:
             raise self._first_page_error(errors)
         return filters
+
+    def product(self, asin_or_url: str) -> Product:
+        """The details of a product, by its ASIN or the URL of its page on the session's site.
+
+        :raises ProductsError: If the value is no ASIN or product URL of the site, or the page cannot be loaded or
+            read. :class:`~amazon_products.exceptions.NotFoundError` if the product does not exist.
+        """
+        asin = self.asin_of(asin_or_url)
+        url = f"{self.base_url}/dp/{asin}"
+
+        def parse(soup: BeautifulSoup, url: str) -> Product:
+            return parse_product_page(soup, url, asin, self.base_url, self.locale)
+
+        product, errors = self.loader.load_page(url, "product", parse)
+        if product is None:
+            raise self._first_page_error(errors)
+        return product
+
+    def asin_of(self, asin_or_url: str) -> str:
+        """The ASIN of a product, given as ASIN or as the URL of its page on the session's site.
+
+        :raises ProductsError: If the value is neither.
+        """
+        value = asin_or_url.strip()
+        if ASIN.fullmatch(value.upper()):
+            return value.upper()
+        parsed = urlparse(value)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            raise ProductsError(f"{asin_or_url!r} is no ASIN or product URL.")
+        if parsed.netloc != urlparse(self.base_url).netloc:
+            raise ProductsError(f"{asin_or_url!r} is not a page of {self.base_url}, the site of the session.")
+        match = PRODUCT_PATH_ASIN.search(parsed.path)
+        if match is None:
+            raise ProductsError(f"{asin_or_url!r} is no product URL.")
+        return match.group("asin")
 
     def _refinements(self, query: SearchQuery) -> list[str]:
         """The ``rh`` values of ``query``, with its named filters resolved through the results pages."""

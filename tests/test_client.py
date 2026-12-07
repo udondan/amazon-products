@@ -5,12 +5,15 @@ import pytest
 import responses
 
 from amazon_products.client import ProductsClient
-from amazon_products.exceptions import FilterError, ProductsError
+from amazon_products.exceptions import FilterError, NotFoundError, ProductsError
 from amazon_products.models import Category, SearchQuery
 from tests.conftest import (
     DE_ANKER,
+    DE_BASE_URL,
     DE_FOUR_STARS,
     DE_PRIME,
+    DE_PRODUCT,
+    DE_PRODUCT_ASIN,
     DE_SEARCH,
     DE_SEARCH_FILTERED,
     DE_SEARCH_PAGE_2,
@@ -183,3 +186,53 @@ def test_filters_fails(client: ProductsClient, mock: responses.RequestsMock) -> 
     broken_response(mock)
     with pytest.raises(ProductsError, match="The page has no search results area"):
         client.filters(SearchQuery("usb c kabel"))
+
+
+def test_product(client: ProductsClient, mock: responses.RequestsMock) -> None:
+    html_response(mock, f"{DE_BASE_URL}/dp/{DE_PRODUCT_ASIN}", DE_PRODUCT)
+    product = client.product(f" {DE_PRODUCT_ASIN.lower()} ")
+    assert request_urls(mock) == [f"{DE_BASE_URL}/dp/{DE_PRODUCT_ASIN}"]
+    assert (product.asin, product.brand) == (DE_PRODUCT_ASIN, "Anker")
+
+
+def test_product_not_found(client: ProductsClient, mock: responses.RequestsMock) -> None:
+    mock.get(f"{DE_BASE_URL}/dp/{DE_PRODUCT_ASIN}", body="<p>not found</p>", status=404, content_type=TEXT_HTML_UTF8)
+    with pytest.raises(NotFoundError):
+        client.product(DE_PRODUCT_ASIN)
+
+
+def test_product_broken(client: ProductsClient, mock: responses.RequestsMock) -> None:
+    mock.get(f"{DE_BASE_URL}/dp/{DE_PRODUCT_ASIN}", body=BROKEN_PAGE, content_type=TEXT_HTML_UTF8)
+    with pytest.raises(ProductsError, match="The page has no product title"):
+        client.product(DE_PRODUCT_ASIN)
+    assert len(mock.calls) == 2
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        DE_PRODUCT_ASIN,
+        f"{DE_BASE_URL}/-/en/Anker-Cable/dp/{DE_PRODUCT_ASIN}/ref=sr_1_1?th=1",
+        f"{DE_BASE_URL}/dp/{DE_PRODUCT_ASIN}",
+        f"{DE_BASE_URL}/gp/product/{DE_PRODUCT_ASIN}?psc=1",
+        f"http://www.amazon.de/gp/aw/d/{DE_PRODUCT_ASIN}",
+    ],
+)
+def test_asin_of(client: ProductsClient, value: str) -> None:
+    assert client.asin_of(value) == DE_PRODUCT_ASIN
+
+
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        ("B0DXDTX47", "is no ASIN or product URL"),
+        ("ftp://www.amazon.de/dp/B0DXDTX47W", "is no ASIN or product URL"),
+        ("https:///dp/B0DXDTX47W", "is no ASIN or product URL"),
+        (f"https://www.amazon.com/dp/{DE_PRODUCT_ASIN}", "is not a page of https://www.amazon.de, the site of"),
+        (f"{DE_BASE_URL}/s?k=kabel", "is no product URL"),
+        (f"{DE_BASE_URL}/dp/{DE_PRODUCT_ASIN}X", "is no product URL"),
+    ],
+)
+def test_asin_of_invalid(client: ProductsClient, value: str, message: str) -> None:
+    with pytest.raises(ProductsError, match=message):
+        client.asin_of(value)

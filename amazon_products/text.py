@@ -1,6 +1,11 @@
 """The text output of the commands, for people. Scripts use ``--json``."""
 
-from amazon_products.models import Money, SearchFilters, SearchResult, SearchResultItem
+from amazon_products.models import (
+    Money,
+    SearchFilters,
+    SearchResult,
+    SearchResultItem,
+)
 
 
 def format_money(money: Money | None) -> str | None:

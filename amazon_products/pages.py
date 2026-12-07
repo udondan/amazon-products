@@ -38,6 +38,8 @@ T = TypeVar("T")
 READ_ONLY_URLS = [
     # Search results page
     re.compile(r"/s\?(?=(?:[^#]*&)?k=)[^#]*"),
+    # Product page, also with a language prefix and the title before it, e.g. /-/en/Anker-Cable/dp/B0DXDTX47W
+    re.compile(r"(?:/[^/?#]+){0,3}/dp/[A-Z0-9]{10}(?:/[^?#]*)?(?:\?[^#]*)?"),
 ]
 
 #: Status of the page Amazon blocks robots with, e.g. "Sorry! Something went wrong!" or "Tut uns Leid!".

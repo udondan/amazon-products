@@ -14,6 +14,8 @@ from amazon_products import cli as cli_module
 from amazon_products.cli import EXIT_PARTIAL, cli
 from tests.conftest import (
     DE_BASE_URL,
+    DE_PRODUCT,
+    DE_PRODUCT_ASIN,
     DE_SEARCH,
     DE_SEARCH_URL,
     TEXT_HTML_UTF8,
@@ -66,7 +68,7 @@ def params(url: str) -> dict[str, list[str]]:
 def test_help() -> None:
     result = CliRunner().invoke(cli, ["--help"])
     assert result.exit_code == 0
-    for command in ("search", "filters", "login", "logout", "check-session"):
+    for command in ("search", "filters", "product", "login", "logout", "check-session"):
         assert command in result.output
     result = CliRunner().invoke(cli, ["search", "--help"])
     assert "--min-rating" in result.output
@@ -209,3 +211,26 @@ def test_debug(mock: responses.RequestsMock, tmp_path: Path) -> None:
     assert result.exit_code == 0, result.output
     assert logging.getLogger("amazon_products").level == logging.DEBUG
     assert list((tmp_path / "pages").iterdir())
+
+
+def test_product(mock: responses.RequestsMock) -> None:
+    html_response(mock, f"{DE_BASE_URL}/dp/{DE_PRODUCT_ASIN}", DE_PRODUCT)
+    result = run("product", f"{DE_BASE_URL}/-/en/Anker-Cable/dp/{DE_PRODUCT_ASIN}/ref=sr_1_1")
+    assert result.exit_code == 0, result.output
+    assert result.output.startswith("Anker 240 W USB C to USB C Cable PD 3.1 [Pack of 2] 1.8 m\n")
+    assert "Sold by AnkerDirect DE (A2PGPJL0BBLHLX) · ships from Amazon" in result.output
+
+
+def test_product_json(mock: responses.RequestsMock) -> None:
+    html_response(mock, f"{DE_BASE_URL}/dp/{DE_PRODUCT_ASIN}", DE_PRODUCT)
+    result = run("product", DE_PRODUCT_ASIN, "--json")
+    assert result.exit_code == 0, result.output
+    data = json.loads(result.output)
+    assert (data["asin"], data["price"]) == (DE_PRODUCT_ASIN, {"amount": "12.99", "currency": "EUR"})
+    assert data["rating_histogram"]["5"] == 90
+
+
+def test_product_invalid() -> None:
+    result = run("product", "no asin")
+    assert result.exit_code == 1
+    assert "'no asin' is no ASIN or product URL." in result.output
