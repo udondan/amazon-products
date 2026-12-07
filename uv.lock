@@ -25,7 +25,7 @@ wheels = [
 
 [[package]]
 name = "amazon-products"
-version = "0.0.0"
+version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "amazon-auth" },
