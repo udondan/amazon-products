@@ -57,6 +57,17 @@ COM_OFFERS_NONE = "com/offers-none.html"
 #: The profile of AnkerDirect on amazon.com, with a rating that Amazon struck out.
 COM_SELLER = "com/seller.html"
 COM_SELLER_ID = "A294P4X9EWVXLJ"
+#: The first page of the reviews of :data:`DE_PRODUCT`, signed in: 10 of 3,036, two with pictures, and a button to
+#: the next page.
+DE_REVIEWS = "de/reviews.html"
+#: :data:`DE_REVIEWS` sorted by date and filtered by critical reviews of verified purchases: 10 of 256.
+DE_REVIEWS_FILTERED = "de/reviews-filtered.html"
+#: :data:`DE_REVIEWS` filtered by words that no review contains.
+DE_REVIEWS_NONE = "de/reviews-none.html"
+#: The second page of :data:`DE_REVIEWS`, as its button loads it: a stream of updates with 10 reviews.
+DE_REVIEWS_PAGE_2 = "de/reviews-page-2.txt"
+DE_REVIEWS_URL = re.compile(re.escape(DE_BASE_URL) + r"/product-reviews/.*")
+DE_REVIEWS_AJAX_URL = re.compile(re.escape(DE_BASE_URL) + r"/portal/customer-reviews/ajax/reviews/get/.*")
 #: The values of the filters of :data:`DE_SEARCH`.
 DE_PRIME = "p_85:20943776031"
 DE_FOUR_STARS = "p_72:419117031"

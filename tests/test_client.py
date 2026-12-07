@@ -1,3 +1,4 @@
+import json
 import re
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -6,9 +7,17 @@ import pytest
 import responses
 
 from amazon_products.client import ProductsClient
-from amazon_products.exceptions import FilterError, NotFoundError, ProductsError
-from amazon_products.models import Category, OfferFilter, SearchQuery
+from amazon_products.exceptions import CaptchaError, FilterError, NotFoundError, ProductsError, SessionExpiredError
+from amazon_products.models import (
+    Category,
+    OfferFilter,
+    ReviewFilters,
+    ReviewSort,
+    ReviewStars,
+    SearchQuery,
+)
 from tests.conftest import (
+    CAPTCHA_PAGE,
     COM_BASE_URL,
     COM_OFFERS,
     COM_OFFERS_ASIN,
@@ -22,6 +31,11 @@ from tests.conftest import (
     DE_PRIME,
     DE_PRODUCT,
     DE_PRODUCT_ASIN,
+    DE_REVIEWS,
+    DE_REVIEWS_AJAX_URL,
+    DE_REVIEWS_NONE,
+    DE_REVIEWS_PAGE_2,
+    DE_REVIEWS_URL,
     DE_SEARCH,
     DE_SEARCH_FILTERED,
     DE_SEARCH_PAGE_2,
@@ -383,3 +397,118 @@ def test_seller_id_of(client: ProductsClient, value: str) -> None:
 def test_seller_id_of_invalid(client: ProductsClient, value: str, message: str) -> None:
     with pytest.raises(ProductsError, match=message):
         client.seller_id_of(value)
+
+
+def test_reviews(client: ProductsClient, mock: responses.RequestsMock) -> None:
+    html_response(mock, DE_REVIEWS_URL, DE_REVIEWS)
+    reviews = client.reviews(f"{DE_BASE_URL}/dp/{DE_PRODUCT_ASIN}")
+    assert request_urls(mock) == [f"{DE_BASE_URL}/product-reviews/{DE_PRODUCT_ASIN}"]
+    assert (reviews.asin, reviews.url, reviews.pages, reviews.parse_errors) == (
+        DE_PRODUCT_ASIN,
+        request_urls(mock)[0],
+        1,
+        [],
+    )
+    assert (reviews.rating_count, reviews.review_count, len(reviews.reviews)) == (8886, 3036, 10)
+    assert reviews.filters == ReviewFilters()
+    assert reviews.title is not None
+    assert reviews.rating_histogram[5] == 90
+
+
+def test_reviews_pages(client: ProductsClient, mock: responses.RequestsMock) -> None:
+    html_response(mock, DE_REVIEWS_URL, DE_REVIEWS)
+    mock.post(DE_REVIEWS_AJAX_URL, body=read_fixture(DE_REVIEWS_PAGE_2), content_type=TEXT_HTML_UTF8)
+    filters = ReviewFilters(sort=ReviewSort.RECENT, stars=ReviewStars.CRITICAL, verified=True, keywords=" kabel ")
+    reviews = client.reviews(DE_PRODUCT_ASIN, filters=filters, pages=2)
+    first, second = mock.calls
+    assert params(first.request.url or "") == {
+        "sortBy": ["recent"],
+        "reviewerType": ["avp_only_reviews"],
+        "filterByStar": ["critical"],
+        "filterByKeyword": ["kabel"],
+    }
+    assert second.request.url == f"{DE_BASE_URL}/portal/customer-reviews/ajax/reviews/get/ref=cm_cr_arp_d_paging_btm_2"
+    assert second.request.method == "POST"
+    form = parse_qs(str(second.request.body), keep_blank_values=True)
+    assert form["asin"] == [DE_PRODUCT_ASIN]
+    assert form["pageNumber"] == ["2"]
+    assert form["nextPageToken"] == ["page-2-token"]
+    assert form["reftag"] == ["cm_cr_arp_d_paging_btm_2"]
+    assert (form["sortBy"], form["filterByStar"], form["mediaType"]) == (["recent"], ["critical"], [""])
+    assert second.request.headers["anti-csrftoken-a2z"] == "csrf-token"
+    assert second.request.headers["Referer"] == first.request.url
+    assert second.request.headers["X-Requested-With"] == "XMLHttpRequest"
+    assert (reviews.pages, len(reviews.reviews), reviews.parse_errors) == (2, 20, [])
+
+
+def test_reviews_pages_known_reviews(client: ProductsClient, mock: responses.RequestsMock) -> None:
+    """Reviews that a later page lists again are kept once, and the last page ends the reviews."""
+    html_response(mock, DE_REVIEWS_URL, DE_REVIEWS)
+    again = "<li data-hook='review' id='R1UWACG993CH8K'><span data-hook='review-title'>Again</span></li>"
+    new = "<li data-hook='review' id='RNEW'><span data-hook='review-title'>New</span></li>"
+    stream = json.dumps(["append", "#cm_cr-review_list", again + new])
+    mock.post(DE_REVIEWS_AJAX_URL, body=stream, content_type=TEXT_HTML_UTF8)
+    reviews = client.reviews(DE_PRODUCT_ASIN, pages=5)
+    assert (len(mock.calls), reviews.pages, len(reviews.reviews)) == (2, 2, 11)
+    assert reviews.reviews[0].title == "Robustes Kabel, lädt schnell"
+    assert reviews.reviews[-1].id == "RNEW"
+
+
+def test_reviews_last_page(client: ProductsClient, mock: responses.RequestsMock) -> None:
+    html_response(mock, DE_REVIEWS_URL, DE_REVIEWS_NONE)
+    reviews = client.reviews(DE_PRODUCT_ASIN, pages=3)
+    assert (len(mock.calls), reviews.pages, reviews.reviews, reviews.parse_errors) == (1, 1, [], [])
+
+
+def test_reviews_without_token(client: ProductsClient, mock: responses.RequestsMock) -> None:
+    html = read_fixture(DE_REVIEWS).replace('id="cr-state-object"', 'id="no-state"')
+    mock.get(DE_REVIEWS_URL, body=html, content_type=TEXT_HTML_UTF8)
+    reviews = client.reviews(DE_PRODUCT_ASIN, pages=2)
+    assert (len(mock.calls), reviews.pages, len(reviews.reviews)) == (1, 1, 10)
+    assert [(error.message, error.selector) for error in reviews.parse_errors] == [
+        ("The page has no token to load the next page of reviews with", "#cr-state-object[data-state]")
+    ]
+
+
+def test_reviews_later_page_fails(client: ProductsClient, mock: responses.RequestsMock) -> None:
+    html_response(mock, DE_REVIEWS_URL, DE_REVIEWS)
+    mock.post(DE_REVIEWS_AJAX_URL, body="<html>Not a stream</html>", content_type=TEXT_HTML_UTF8)
+    reviews = client.reviews(DE_PRODUCT_ASIN, pages=3)
+    # The second page is tried twice, then the reviews end
+    assert (len(mock.calls), reviews.pages, len(reviews.reviews)) == (3, 1, 10)
+    assert [error.message for error in reviews.parse_errors] == ["The page is no stream of updates"]
+
+
+def test_reviews_later_page_captcha(client: ProductsClient, mock: responses.RequestsMock) -> None:
+    html_response(mock, DE_REVIEWS_URL, DE_REVIEWS)
+    mock.post(DE_REVIEWS_AJAX_URL, body=CAPTCHA_PAGE, content_type=TEXT_HTML_UTF8)
+    with pytest.raises(CaptchaError):
+        client.reviews(DE_PRODUCT_ASIN, pages=3)
+    # A captcha is not retried
+    assert len(mock.calls) == 2
+
+
+def test_reviews_later_page_missing(client: ProductsClient, mock: responses.RequestsMock) -> None:
+    html_response(mock, DE_REVIEWS_URL, DE_REVIEWS)
+    mock.post(DE_REVIEWS_AJAX_URL, body="<p>not found</p>", status=404, content_type=TEXT_HTML_UTF8)
+    reviews = client.reviews(DE_PRODUCT_ASIN, pages=3)
+    assert (len(mock.calls), reviews.pages) == (2, 1)
+    assert [error.url for error in reviews.parse_errors] == [request_urls(mock)[1]]
+
+
+def test_reviews_signed_out(client: ProductsClient, mock: responses.RequestsMock) -> None:
+    sign_in = f"{DE_BASE_URL}/ap/signin?openid.return_to=x"
+    mock.get(DE_REVIEWS_URL, status=302, headers={"Location": sign_in})
+    with pytest.raises(SessionExpiredError):
+        client.reviews(DE_PRODUCT_ASIN)
+
+
+def test_reviews_first_page_fails(client: ProductsClient, mock: responses.RequestsMock) -> None:
+    mock.get(DE_REVIEWS_URL, body=BROKEN_PAGE, content_type=TEXT_HTML_UTF8)
+    with pytest.raises(ProductsError, match="no list of reviews"):
+        client.reviews(DE_PRODUCT_ASIN)
+
+
+def test_reviews_no_pages(client: ProductsClient) -> None:
+    with pytest.raises(ProductsError, match="At least one page"):
+        client.reviews(DE_PRODUCT_ASIN, pages=0)

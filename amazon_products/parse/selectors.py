@@ -76,8 +76,9 @@ PRODUCT_OTHER_OFFERS = "#aod-ingress-link, #olpLinkWidget_feature_div a"
 PRODUCT_RATING = "#acrPopover .a-icon-alt"
 PRODUCT_RATING_COUNT = "#acrCustomerReviewText"
 PRODUCT_HISTOGRAM_ROW = "#histogramTable li"
-#: The label of a row of the histogram: the link of the stars, or the hidden text if there are no ratings to link.
-PRODUCT_HISTOGRAM_LABEL = "a[aria-label], .a-offscreen"
+#: The label of a row of the histogram: the link of the stars, or its stand-in or the hidden text if there are no
+#: ratings to link.
+PRODUCT_HISTOGRAM_LABEL = "a[aria-label], [role='link'][aria-label], .a-offscreen"
 PRODUCT_BOUGHT_PAST_MONTH = "#social-proofing-faceout-title-tk_bought"
 PRODUCT_BADGES = ["#acBadge_feature_div .mvt-ac-badge-rectangle"]
 PRODUCT_FEATURES = "#feature-bullets li .a-list-item"
@@ -100,11 +101,29 @@ PRODUCT_REVIEW_RATING = (
     "[data-hook='review-star-rating'] .a-icon-alt, [data-hook='cmps-review-star-rating'] .a-icon-alt"
 )
 PRODUCT_REVIEW_TITLE = "[data-hook='reviewTitle'], [data-hook='review-title']"
+#: The stars within the title of a review on the page of all reviews.
+PRODUCT_REVIEW_TITLE_STARS = "[data-hook='review-star-rating']"
 PRODUCT_REVIEW_DATE = "[data-hook='review-date']"
 PRODUCT_REVIEW_VARIANT = "[data-hook='format-strip']"
 PRODUCT_REVIEW_VERIFIED = "[data-hook='avp-badge']"
 PRODUCT_REVIEW_TEXT = "[data-hook='reviewRichContentContainer'], [data-hook='review-body']"
 PRODUCT_REVIEW_HELPFUL = "[data-hook='helpful-vote-statement']"
+PRODUCT_REVIEW_IMAGE = "img[data-hook='review-image-tile']"
+
+# The page of all reviews of a product (/product-reviews/ASIN), and the next pages, which a button loads
+REVIEWS_LIST = "#cm_cr-review_list"
+REVIEWS_PRODUCT_LINK = "[data-hook='product-link']"
+REVIEWS_RATING = "[data-hook='rating-out-of-text']"
+REVIEWS_RATING_COUNT = "[data-hook='total-review-count']"
+#: The number of reviews that match the filters, e.g. "256 matching customer reviews".
+REVIEWS_COUNT = "[data-hook='cr-filter-info-review-rating-count']"
+#: The button that loads the next page. Its attributes hold the token of the next page, see ReviewsPaging.
+REVIEWS_SHOW_MORE = "[data-hook='show-more-button']"
+#: The settings of the page as JSON: the path the next pages are posted to and the token they need.
+REVIEWS_STATE = "#cr-state-object[data-state]"
+#: The parts of the page that a later page updates: the list it appends its reviews to, and the bar with the button.
+REVIEWS_STREAM_LIST = REVIEWS_LIST
+REVIEWS_STREAM_PAGING = "#cm_cr-pagination_bar"
 
 # All offers of a product (/gp/product/ajax/aodAjaxMain)
 OFFERS_CONTAINER = "#aod-container"

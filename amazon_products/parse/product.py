@@ -12,16 +12,12 @@ from amazon_products.locales.base import ProductsLocale, normalize_space
 from amazon_products.models import Breadcrumb, Product, Variation, VariationOption
 from amazon_products.parse import selectors
 from amazon_products.parse.details import read_details
-from amazon_products.parse.reviews import parse_reviews
+from amazon_products.parse.reviews import parse_histogram, parse_reviews
 from amazon_products.parse.search import ASIN, UNIT
-from amazon_products.parse.util import attr_of, check_page, spoken_text_of, text_of
+from amazon_products.parse.util import attr_of, check_page, full_size_images, spoken_text_of, text_of
 
 #: A saving in percent, e.g. ``-15%``.
 PERCENT = re.compile(r"(\d+)\s*%")
-#: An image of the product, e.g. ``…/images/I/71uvfb9TpWL._AC_SL1500_.jpg``. Groups: id, type.
-IMAGE = re.compile(r"/images/I/(?P<id>[^./]+)\.(?:[^/]*\.)?(?P<type>jpe?g|png|gif|webp)$")
-#: The URL of an image in full size.
-IMAGE_URL = "https://m.media-amazon.com/images/I/{id}.{type}"
 
 
 def parse_product_page(soup: BeautifulSoup, url: str, asin: str, base_url: str, locale: ProductsLocale) -> Product:
@@ -97,11 +93,7 @@ def _read_ratings(product: Product, soup: BeautifulSoup, locale: ProductsLocale)
     product.rating = locale.parse_rating(text_of(soup.select_one(selectors.PRODUCT_RATING)))
     count = text_of(soup.select_one(selectors.PRODUCT_RATING_COUNT))
     product.rating_count = locale.parse_int((count or "").strip("()")) or locale.parse_rating_count(count)
-    for row in soup.select(selectors.PRODUCT_HISTOGRAM_ROW):
-        label = row.select_one(selectors.PRODUCT_HISTOGRAM_LABEL)
-        share = locale.parse_histogram_row(attr_of(label, "aria-label") or text_of(label))
-        if share is not None:
-            product.rating_histogram.setdefault(*share)
+    product.rating_histogram = parse_histogram(soup, locale)
     product.bought_past_month = text_of(soup.select_one(selectors.PRODUCT_BOUGHT_PAST_MONTH))
     product.badges = _unique(text_of(tag) for selector in selectors.PRODUCT_BADGES for tag in soup.select(selector))
 
@@ -153,8 +145,7 @@ def _images(soup: BeautifulSoup) -> list[str]:
     main = soup.select_one(selectors.PRODUCT_MAIN_IMAGE)
     sources = [attr_of(main, "data-old-hires"), attr_of(main, "src")]
     sources.extend(attr_of(image, "src") for image in soup.select(selectors.PRODUCT_IMAGES))
-    images = (IMAGE.search(source) for source in sources if source)
-    return _unique(IMAGE_URL.format(id=image.group("id"), type=image.group("type")) for image in images if image)
+    return full_size_images(sources)
 
 
 def _own_text(tag: Tag | None) -> str | None:

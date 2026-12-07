@@ -8,12 +8,14 @@ issue.
 
 ## Scope
 
-amazon-products reads Amazon's search results pages and prints them as text or JSON. It sends requests only to the
-Amazon site you choose, with the session of amazon-auth, signed in or not.
+amazon-products reads Amazon's search results, product pages, reviews, offers and seller profiles and prints them as
+text or JSON. It sends requests only to the Amazon site you choose, with the session of amazon-auth, signed in or not.
 
 It only reads. Every request is a `GET`, and every URL is checked against the allow-list `READ_ONLY_URLS` in
-`amazon_products/pages.py` before it is requested, including its host. Only results pages are allowed, so no page of
-the account, the cart or an order can be requested, even with a signed-in session.
+`amazon_products/pages.py` before it is requested, including its host. Only the pages it reads are allowed, so no page
+of the account, the cart or an order can be requested, even with a signed-in session. The one exception is the next
+page of reviews, which the page loads by posting a form: that form is sent only to the URL of `READ_ONLY_FORMS`
+(`/portal/customer-reviews/ajax/reviews/get/`), and its redirects are not followed.
 
 `login` asks for your e-mail address, your password and, if enabled, a one-time password. They are sent to Amazon only
 and never stored. The session cookies are stored by amazon-auth in `~/.config/amazonorders/cookies.<site>.json` and

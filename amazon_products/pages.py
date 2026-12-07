@@ -1,7 +1,8 @@
 """Request Amazon's pages with a :class:`~amazonauth.session.AmazonSession`, signed in or not.
 
-Every URL is checked against :data:`READ_ONLY_URLS` before it is requested, and every request is a ``GET``, so
-nothing on the account can be changed, even if a page changes.
+Every URL is checked against :data:`READ_ONLY_URLS` before it is requested with ``GET``, so nothing on the account
+can be changed, even if a page changes. The one exception is the button that loads the next page of reviews: it posts
+a form, so :meth:`PageLoader.post` sends one, but only to the URLs of :data:`READ_ONLY_FORMS`.
 """
 
 import logging
@@ -40,10 +41,18 @@ READ_ONLY_URLS = [
     re.compile(r"/s\?(?=(?:[^#]*&)?k=)[^#]*"),
     # Product page, also with a language prefix and the title before it, e.g. /-/en/Anker-Cable/dp/B0DXDTX47W
     re.compile(r"(?:/[^/?#]+){0,3}/dp/[A-Z0-9]{10}(?:/[^?#]*)?(?:\?[^#]*)?"),
+    # Reviews of a product, also with a language prefix and the title before it
+    re.compile(r"(?:/[^/?#]+){0,3}/product-reviews/[A-Z0-9]{10}(?:/[^?#]*)?(?:\?[^#]*)?"),
     # All offers of a product
     re.compile(r"/gp/product/ajax/aodAjaxMain\?(?=(?:[^#]*&)?asin=[A-Z0-9]{10}(?:&|$))[^#]*"),
     # Profile of a seller
     re.compile(r"/sp\?(?=(?:[^#]*&)?seller=[A-Z0-9]+(?:&|$))[^#]*"),
+]
+#: The only URLs (path and query) that forms are posted to, with ``POST``: the next page of the reviews of a product,
+#: which the page of reviews loads with a button. The form holds the filters and the token of the next page, and
+#: changes nothing on the account.
+READ_ONLY_FORMS = [
+    re.compile(r"/portal/customer-reviews/ajax/reviews/get/(?:ref=\w+)?"),
 ]
 
 #: Status of the page Amazon blocks robots with, e.g. "Sorry! Something went wrong!" or "Tut uns Leid!".
@@ -95,21 +104,36 @@ class PageLoader:
         :raises CaptchaError: If Amazon answers with a captcha or its bot protection. It is not retried.
         :raises NotFoundError: If the page does not exist. It is not retried.
         """
-        result, errors = self._attempt(url, f"{name}_1", parse)
+        return self._load(url, name, lambda: self.get(url), lambda html: parse(self.soup(html), url))
+
+    def load_form(
+        self, url: str, form: dict[str, str], headers: dict[str, str], name: str, parse: Callable[[str, str], T]
+    ) -> tuple[T | None, list[ParseError]]:
+        """Post a form with :meth:`post` and parse the response, and a second time if that fails, see
+        :meth:`load_page`.
+
+        :param parse: Parses the text of the response, which need not be HTML, and the URL.
+        """
+        return self._load(url, name, lambda: self.post(url, form, headers), lambda text: parse(text, url))
+
+    def _load(
+        self, url: str, name: str, fetch: Callable[[], str], parse: Callable[[str], T]
+    ) -> tuple[T | None, list[ParseError]]:
+        result, errors = self._attempt(url, f"{name}_1", fetch, parse)
         if not errors:
             return result, []
         logger.info(f"Loading {url} again in {self.retry_delay} s: {errors[0].message}")
         time.sleep(self.retry_delay)
-        return self._attempt(url, f"{name}_2", parse)
+        return self._attempt(url, f"{name}_2", fetch, parse)
 
     def _attempt(
-        self, url: str, name: str, parse: Callable[[BeautifulSoup, str], T]
+        self, url: str, name: str, fetch: Callable[[], str], parse: Callable[[str], T]
     ) -> tuple[T | None, list[ParseError]]:
         """Load and parse a page once, see :meth:`load_page`. The page is saved if it fails."""
         html = None
         try:
-            html = self.get(url)
-            return parse(self.soup(html), url), []
+            html = fetch()
+            return parse(html), []
         except (CaptchaError, SessionExpiredError, NotFoundError):
             raise
         except (ProductsError, AmazonAuthError) as e:
@@ -142,12 +166,43 @@ class PageLoader:
             be loaded.
         :raises SessionExpiredError: If Amazon redirects to the sign-in page.
         """
-        self._check_read_only(url)
+        self._check_url(url, READ_ONLY_URLS)
         self._wait()
         try:
             response = self._follow(url)
         finally:
             self._last_request = time.monotonic()
+        return self._text(response, url)
+
+    def post(self, url: str, form: dict[str, str], headers: dict[str, str]) -> str:
+        """Post a form with ``POST``, as the script of a page of the site does, after :attr:`delay` since the last
+        request.
+
+        Only the URLs of :data:`READ_ONLY_FORMS` are posted to, and redirects are not followed.
+
+        :param headers: Headers on top of those of a request of a page's script, e.g. its ``Referer``.
+        :raises ProductsError: If the URL is not one of :data:`READ_ONLY_FORMS`, or Amazon redirects or answers with
+            an error.
+        :raises SessionExpiredError: If Amazon redirects to the sign-in page.
+        """
+        self._check_url(url, READ_ONLY_FORMS)
+        self._wait()
+        headers = {
+            "Origin": self.base_url,
+            "Referer": f"{self.base_url}/",
+            "Sec-Fetch-Site": "same-origin",
+            "X-Requested-With": "XMLHttpRequest",
+            "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
+        } | headers
+        try:
+            response = self.session.post(url, data=form, headers=headers, allow_redirects=False).response
+        finally:
+            self._last_request = time.monotonic()
+        if response.is_redirect:
+            location = urljoin(url, response.headers["Location"])
+            if self._is_sign_in(location):
+                raise SessionExpiredError(f"Amazon redirected {url} to the sign-in page.")
+            raise ProductsError(f"Amazon redirected {url} to {location}, which is not followed.")
         return self._text(response, url)
 
     def _follow(self, url: str) -> Response:
@@ -165,7 +220,7 @@ class PageLoader:
             location = urljoin(location, response.headers["Location"])
             if self._is_sign_in(location):
                 raise SessionExpiredError(f"Amazon redirected {url} to the sign-in page.")
-            self._check_read_only(location)
+            self._check_url(location, READ_ONLY_URLS)
         raise ProductsError(f"Amazon redirected {url} more than {MAX_REDIRECTS} times.")
 
     def _is_sign_in(self, url: str) -> bool:
@@ -181,13 +236,13 @@ class PageLoader:
         if remaining > 0:
             time.sleep(remaining)
 
-    def _check_read_only(self, url: str) -> None:
+    def _check_url(self, url: str, allowed: list[re.Pattern[str]]) -> None:
         parsed = urlparse(url)
         path = parsed.path + (f"?{parsed.query}" if parsed.query else "")
         if (
             f"{parsed.scheme}://{parsed.netloc}" != self.base_url
             or parsed.fragment
-            or not any(pattern.fullmatch(path) for pattern in READ_ONLY_URLS)
+            or not any(pattern.fullmatch(path) for pattern in allowed)
         ):
             raise ProductsError(f"Refused to request {url!r}, it is not a known read-only URL.")
 

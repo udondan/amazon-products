@@ -1,3 +1,6 @@
+import re
+from collections.abc import Iterable
+
 from bs4 import BeautifulSoup, Tag
 from bs4.element import NavigableString
 
@@ -5,6 +8,10 @@ from amazon_products.exceptions import CaptchaError, SessionExpiredError
 from amazon_products.locales.base import normalize_space
 from amazon_products.parse import selectors
 
+#: An image, e.g. ``…/images/I/71uvfb9TpWL._AC_SL1500_.jpg``. Groups: id, type.
+IMAGE = re.compile(r"/images/I/(?P<id>[^./]+)\.(?:[^/]*\.)?(?P<type>jpe?g|png|gif|webp)$")
+#: The URL of an image in full size.
+IMAGE_URL = "https://m.media-amazon.com/images/I/{id}.{type}"
 #: Classes of elements that are not shown: popovers that open on a click, and hidden elements.
 HIDDEN_CLASSES = {"a-popover-preload", "aok-hidden", "a-hidden"}
 
@@ -63,3 +70,10 @@ def check_page(soup: BeautifulSoup, page: str | None = None) -> None:
         )
     if any(soup.select_one(selector) for selector in selectors.SIGN_IN):
         raise SessionExpiredError("Amazon asks to sign in" + (f" (page: {page})" if page else "") + ".")
+
+
+def full_size_images(sources: Iterable[str | None]) -> list[str]:
+    """The URLs of the images in full size, of their URLs in any size, each once and in their order."""
+    images = (IMAGE.search(source) for source in sources if source)
+    urls = (IMAGE_URL.format(id=image.group("id"), type=image.group("type")) for image in images if image)
+    return list(dict.fromkeys(urls))

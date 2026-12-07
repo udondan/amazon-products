@@ -7,31 +7,27 @@ from bs4 import Comment, Tag
 
 from amazon_products.parse import selectors
 
-#: Attributes the parser reads, or that tell what an element is
-KEEP_ATTRIBUTES = {
-    "id",
-    "class",
-    "href",
-    "src",
-    "value",
-    "type",
-    "checked",
-    "role",
-    "aria-label",
-    "aria-current",
+#: The parser of the pages and their parts
+HTML_PARSER = "html.parser"
+
+#: The accessibility attributes the parser reads
+ARIA_ATTRIBUTES = {"role", "aria-label", "aria-current", "aria-hidden", "aria-valuenow"}
+#: The data attributes the parser reads
+DATA_ATTRIBUTES = {
     "data-asin",
     "data-component-type",
     "data-cy",
     "data-a-strike",
     "data-hook",
+    "data-reftag",
+    "data-reviews-state-param",
     "data-old-hires",
     "data-initiallyselected",
     "data-initiallyunavailable",
     "data-csa-c-delivery-price",
-    "aria-hidden",
-    "aria-valuenow",
-    "alt",
 }
+#: Attributes the parser reads, or that tell what an element is
+KEEP_ATTRIBUTES = {"id", "class", "href", "src", "value", "type", "checked", "alt"} | ARIA_ATTRIBUTES | DATA_ATTRIBUTES
 #: Hidden inputs the parser reads, kept with their value
 KEEP_INPUTS = {selectors.OFFERS_TOTAL.removeprefix("#")}
 #: Badges of products the customer bought

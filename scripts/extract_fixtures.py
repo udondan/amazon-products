@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Reduce raw search results, product, offers and seller pages to test fixtures without personal data.
+"""Reduce raw search results, product, reviews, offers and seller pages to test fixtures without personal data.
 
 A raw page, e.g. from ``amazon-products --debug``, holds the name and address of a signed-in customer, the products
 they bought, session tokens and tracking IDs. Instead of replacing those, this script builds a new page from the parts
@@ -19,6 +19,13 @@ Of a page of all offers (one with ``#aod-container``): the title, the offer coun
 fields of the add-to-cart buttons. Of the profile of a seller (one with ``#seller-name``): the parts of
 :data:`SELLER_PARTS`. The names in the feedback bylines are replaced by ``Customer 1``, ``Customer 2`` and so on,
 and e-mail addresses and phone numbers, which may be those of a person, by placeholders.
+
+Of the page of all reviews of a product (one with ``#cm_cr-review_list``): the parts of :data:`REVIEWS_PARTS`, the
+reviews and the button to the next page. The settings of the page, which hold the customer's ID and a token, are
+replaced by the path of the next pages and the placeholder token ``csrf-token``, and the position of the next page in
+its button by ``page-2-token`` and so on. A later page of reviews (a stream of
+JSON updates separated by ``&&&``, not HTML) keeps only the reviews it appends and the button to the page after it.
+The reviewers are anonymized as on a product page.
 
 Scripts, styles, comments and all attributes the parser does not read are dropped. Links keep their path without
 the product name and only the query parameters the parser reads (``k``, ``i``, ``rh``, ``s``, ``page``, ``node``,
@@ -41,7 +48,8 @@ import sys
 from pathlib import Path
 
 from bs4 import BeautifulSoup, Tag
-from fixture_clean import clean
+from fixture_clean import HTML_PARSER, clean
+from fixture_reviews import anonymize_reviewers, extract_reviews, extract_stream, is_stream
 from privacy_scan import CHECKS, report
 
 from amazon_products.parse import selectors
@@ -110,16 +118,17 @@ SELLER_CONTACTS = [
     (dict(CHECKS)["phone number"], "+00 000000000"),
     (dict(CHECKS)["North American phone number"], "+00 000000000"),
 ]
-#: The pictures of reviewers
-REVIEWER_AVATARS = ".a-profile-avatar"
 
 
 def extract(html: str) -> str:
-    raw = BeautifulSoup(html, "html.parser")
-    page = BeautifulSoup("<!DOCTYPE html><html><head><meta charset='utf-8'></head><body></body></html>", "html.parser")
+    raw = BeautifulSoup(html, HTML_PARSER)
+    page = BeautifulSoup("<!DOCTYPE html><html><head><meta charset='utf-8'></head><body></body></html>", HTML_PARSER)
     body = page.body
     if body is None:
         raise ValueError("The new page has no body")
+    if raw.select_one(selectors.REVIEWS_LIST) is not None and raw.select_one(selectors.PRODUCT_TITLE) is None:
+        extract_reviews(raw, body)
+        return page.decode(formatter="html5")
     if raw.select_one(selectors.PRODUCT_TITLE) is not None:
         extract_product(raw, body)
         return page.decode(formatter="html5")
@@ -175,17 +184,6 @@ def extract_seller(raw: BeautifulSoup, body: Tag) -> None:
             text.replace_with(replaced)
 
 
-def anonymize_reviewers(body: Tag) -> None:
-    """Replace the names of reviewers by placeholders, and drop their pictures and the links to their profiles."""
-    for tag in body.select(REVIEWER_AVATARS):
-        tag.decompose()
-    for number, review in enumerate(body.select(selectors.PRODUCT_REVIEW), 1):
-        for name in review.select(selectors.PRODUCT_REVIEW_AUTHOR):
-            name.string = f"Reviewer {number}"
-        for link in review.select("a[href*='/profile/'], a[href*='amzn1.account']"):
-            del link["href"]
-
-
 def cookie_values() -> set[str]:
     values: set[str] = set()
     jars = Path(COOKIE_JARS).expanduser()
@@ -208,7 +206,8 @@ def main() -> None:
         raw, separator, fixture = pair.partition(":")
         if not separator:
             parser.error(f"{pair!r} is not RAW:FIXTURE")
-        html = extract(Path(raw).read_text(encoding="utf-8"))
+        text = Path(raw).read_text(encoding="utf-8")
+        html = extract_stream(text) if is_stream(text) else extract(text)
         if leaked := [value for value in secrets if value in html]:
             print(f"FAIL {fixture}: {len(leaked)} values of the cookie jars survived, nothing written")
             failed = True
