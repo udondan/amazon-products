@@ -1,0 +1,211 @@
+import json
+import logging
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, urlparse
+
+import pytest
+import responses
+from amazonauth.conf import AmazonAuthConfig
+from click.testing import CliRunner, Result
+
+from amazon_products import cli as cli_module
+from amazon_products.cli import EXIT_PARTIAL, cli
+from tests.conftest import (
+    DE_BASE_URL,
+    DE_SEARCH,
+    DE_SEARCH_URL,
+    TEXT_HTML_UTF8,
+    WAF_CHALLENGE_PAGE,
+    html_response,
+    request_urls,
+    store_login_cookies,
+)
+
+
+@pytest.fixture(autouse=True)
+def config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the config, the session and the pages of the commands below ``tmp_path``, signed in."""
+
+    def make_config(data: dict[str, Any]) -> AmazonAuthConfig:
+        conf = AmazonAuthConfig(
+            config_path=str(tmp_path / "config.yml"),
+            data={
+                "domain": "amazon.de",
+                "cookie_jar_path": str(tmp_path / "cookies.json"),
+                "output_dir": str(tmp_path / "output"),
+                **data,
+            },
+        )
+        store_login_cookies(conf)
+        return conf
+
+    monkeypatch.setattr(cli_module, "AmazonAuthConfig", make_config)
+
+
+@pytest.fixture
+def debug_logging() -> Iterator[None]:
+    """Remove the handlers ``--debug`` adds, so they do not log in other tests."""
+    yield
+    for name in ("amazon_products", "amazonauth"):
+        logger = logging.getLogger(name)
+        logger.setLevel(logging.NOTSET)
+        for handler in logger.handlers[:]:
+            logger.removeHandler(handler)
+
+
+def run(*args: str) -> Result:
+    return CliRunner().invoke(cli, ["--delay", "0", *args])
+
+
+def params(url: str) -> dict[str, list[str]]:
+    return parse_qs(urlparse(url).query)
+
+
+def test_help() -> None:
+    result = CliRunner().invoke(cli, ["--help"])
+    assert result.exit_code == 0
+    for command in ("search", "filters", "login", "logout", "check-session"):
+        assert command in result.output
+    result = CliRunner().invoke(cli, ["search", "--help"])
+    assert "--min-rating" in result.output
+    assert "--exclude-sponsored" in result.output
+
+
+def test_search(mock: responses.RequestsMock) -> None:
+    html_response(mock, DE_SEARCH_URL, DE_SEARCH)
+    result = run("search", "usb c kabel")
+    assert result.exit_code == 0, result.output
+    assert result.output.startswith("  1. B0GX5WF5B9  10.98 EUR  RRP: 12.99 EUR")
+    assert "22 of over 20,000 results shown, from 1 page" in result.output
+
+
+def test_search_json(mock: responses.RequestsMock) -> None:
+    html_response(mock, DE_SEARCH_URL, DE_SEARCH)
+    result = run("search", "usb c kabel", "--json", "--max-results", "3", "--exclude-sponsored")
+    assert result.exit_code == 0, result.output
+    data = json.loads(result.output)
+    assert len(data["items"]) == 3
+    assert not [item for item in data["items"] if item["sponsored"]]
+    assert data["parse_errors"] == []
+
+
+def test_search_options(mock: responses.RequestsMock) -> None:
+    html_response(mock, DE_SEARCH_URL, DE_SEARCH)
+    result = run(
+        "search",
+        "usb c kabel",
+        "--category",
+        "computers",
+        "--node",
+        "430160031",
+        "--min-price",
+        "5.5",
+        "--max-price",
+        "20",
+        "--seller",
+        "A2PGPJL0BBLHLX",
+        "--refine",
+        "p_123:3271",
+        "--sort",
+        "price-asc",
+    )
+    assert result.exit_code == 0, result.output
+    assert params(request_urls(mock)[0]) == {
+        "k": ["usb c kabel"],
+        "i": ["computers"],
+        "rh": ["n:430160031,p_36:550-2000,p_6:A2PGPJL0BBLHLX,p_123:3271"],
+        "s": ["price-asc-rank"],
+    }
+
+
+def test_search_named_filters(mock: responses.RequestsMock) -> None:
+    html_response(mock, DE_SEARCH_URL, DE_SEARCH)
+    result = run(
+        "search", "usb c kabel", "--prime", "--min-rating", "4", "--brand", "Anker", "--filter", "Brands = UGREEN"
+    )
+    assert result.exit_code == 0, result.output
+    assert params(request_urls(mock)[1])["rh"] == ["p_85:20943776031,p_72:419117031,p_123:3271|48431"]
+
+
+def test_search_partial(mock: responses.RequestsMock) -> None:
+    html_response(mock, DE_SEARCH_URL, DE_SEARCH)
+    mock.get(DE_SEARCH_URL, body="<p>No results area</p>", content_type=TEXT_HTML_UTF8)
+    result = run("search", "usb c kabel", "--pages", "2")
+    assert result.exit_code == EXIT_PARTIAL
+    assert "22 of over 20,000 results shown" in result.stdout
+    assert "Error: The page has no search results area (page: " in result.stderr
+    assert ", page saved to " in result.stderr
+    assert result.stderr.endswith("The result is incomplete, see parse_errors.\n")
+
+
+def test_search_partial_not_saved(mock: responses.RequestsMock) -> None:
+    html_response(mock, DE_SEARCH_URL, DE_SEARCH)
+    mock.get(DE_SEARCH_URL, body="<p>error</p>", status=500, content_type=TEXT_HTML_UTF8)
+    result = run("search", "usb c kabel", "--pages", "2")
+    assert result.exit_code == EXIT_PARTIAL
+    assert "page saved to" not in result.stderr
+
+
+@pytest.mark.parametrize("value", ["Brands", "=Anker", "Brands= "])
+def test_search_bad_filter(mock: responses.RequestsMock, value: str) -> None:
+    result = run("search", "usb c kabel", "--filter", value)
+    assert result.exit_code == 2
+    assert "is not GROUP=LABEL, e.g. 'Brands=Anker'" in result.output
+    assert not mock.calls
+
+
+def test_filters(mock: responses.RequestsMock) -> None:
+    html_response(mock, DE_SEARCH_URL, DE_SEARCH)
+    result = run("filters", "usb c kabel")
+    assert result.exit_code == 0, result.output
+    assert "Brands (p_123)\n  [ ] Anker" in result.output
+    assert "Departments (--category)" in result.output
+
+
+def test_filters_json(mock: responses.RequestsMock) -> None:
+    html_response(mock, DE_SEARCH_URL, DE_SEARCH)
+    result = run("filters", "usb c kabel", "--json")
+    assert result.exit_code == 0, result.output
+    assert len(json.loads(result.output)["categories"]) == 52
+
+
+def test_session_expired(mock: responses.RequestsMock) -> None:
+    sign_in = f"{DE_BASE_URL}/ap/signin?openid.return_to=x"
+    mock.get(DE_SEARCH_URL, status=302, headers={"Location": sign_in})
+    mock.get(sign_in, body="<form name='signIn'></form>", content_type=TEXT_HTML_UTF8)
+    result = run("--domain", "amazon.de", "search", "kabel")
+    assert result.exit_code == 1
+    assert "Sign in again with:\n  amazon-products --domain amazon.de logout\n" in result.output
+    assert "  amazon-products --domain amazon.de login\n" in result.output
+
+
+def test_bot_challenge(mock: responses.RequestsMock) -> None:
+    mock.get(DE_SEARCH_URL, body=WAF_CHALLENGE_PAGE, status=202, content_type=TEXT_HTML_UTF8)
+    result = run("search", "kabel")
+    assert result.exit_code == 1
+    assert "with its bot protection" in result.output
+    assert "sign in with:\n  amazon-products login\nIf you are signed in already, wait a while" in result.output
+
+
+def test_filter_error(mock: responses.RequestsMock) -> None:
+    html_response(mock, DE_SEARCH_URL, DE_SEARCH)
+    result = run("search", "kabel", "--filter", "Color=Red")
+    assert result.exit_code == 1
+    assert "Error: The results page offers no filter for --filter Color=Red." in result.output
+
+
+def test_amazon_auth_error() -> None:
+    result = run("--domain", "amazon.xyz", "search", "kabel")
+    assert result.exit_code == 1
+    assert 'Error: The domain "amazon.xyz" isn\'t an Amazon site.' in result.output
+
+
+@pytest.mark.usefixtures("debug_logging")
+def test_debug(mock: responses.RequestsMock, tmp_path: Path) -> None:
+    html_response(mock, DE_SEARCH_URL, DE_SEARCH)
+    result = run("--debug", "--output-dir", str(tmp_path / "pages"), "search", "kabel")
+    assert result.exit_code == 0, result.output
+    assert logging.getLogger("amazon_products").level == logging.DEBUG
+    assert list((tmp_path / "pages").iterdir())
