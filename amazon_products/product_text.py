@@ -12,28 +12,28 @@ def format_product(product: Product) -> str:
         _product_ratings(product),
         *(_variation(variation) for variation in product.variations),
         _list("About this item", product.features),
-        _section("Description", [product.description] if product.description else []),
+        section("Description", [product.description] if product.description else []),
         _product_details(product),
         _list("Images", product.images),
         *(_review(review) for review in product.reviews),
     ]
-    return "\n\n".join(section for section in sections if section)
+    return "\n\n".join(block for block in sections if block)
 
 
-def _section(title: str, lines: list[str]) -> str:
+def section(title: str, lines: list[str]) -> str:
     return "\n".join([f"{title}:", *(f"  {line}" for line in lines)]) if lines else ""
 
 
 def _list(title: str, items: list[str]) -> str:
-    return _section(title, [f"- {item}" for item in items])
+    return section(title, [f"- {item}" for item in items])
 
 
-def _notes(*notes: str | None) -> str | None:
-    return " · ".join(note for note in notes if note) or None
+def notes(*parts: str | None) -> str | None:
+    return " · ".join(part for part in parts if part) or None
 
 
 def _product_overview(product: Product) -> str:
-    lines = [product.title, _notes(product.asin, product.brand, product.url)]
+    lines = [product.title, notes(product.asin, product.brand, product.url)]
     if product.breadcrumbs:
         lines.append(" > ".join(breadcrumb.name for breadcrumb in product.breadcrumbs))
     return "\n".join(line for line in lines if line)
@@ -53,12 +53,12 @@ def _product_offer(product: Product) -> str:
         seller += f" ({product.seller_id})"
     lines = [
         "  ".join(prices),
-        _notes(product.deal, product.coupon, *product.promotions),
-        _notes(product.availability, product.delivery, product.fastest_delivery),
-        _notes(seller, f"ships from {product.ships_from}" if product.ships_from else None),
+        notes(product.deal, product.coupon, *product.promotions),
+        notes(product.availability, product.delivery, product.fastest_delivery),
+        notes(seller, f"ships from {product.ships_from}" if product.ships_from else None),
         product.other_offers,
     ]
-    return _section("Offer", [line for line in lines if line])
+    return section("Offer", [line for line in lines if line])
 
 
 def _product_ratings(product: Product) -> str:
@@ -68,9 +68,9 @@ def _product_ratings(product: Product) -> str:
         shares = sorted(product.rating_histogram.items(), reverse=True)
         histogram = "  ".join(f"{stars}★ {share}%" for stars, share in shares)
         lines.append(f"{product.rating}★{count}" + (f"  {histogram}" if histogram else ""))
-    if notes := _notes(*product.badges, product.bought_past_month):
-        lines.append(notes)
-    return _section("Ratings", lines)
+    if badges := notes(*product.badges, product.bought_past_month):
+        lines.append(badges)
+    return section("Ratings", lines)
 
 
 def _variation(variation: Variation) -> str:
@@ -79,7 +79,7 @@ def _variation(variation: Variation) -> str:
         + ("" if option.available else " (unavailable)")
         for option in variation.options
     ]
-    return _section(variation.name, lines)
+    return section(variation.name, lines)
 
 
 def _product_details(product: Product) -> str:
@@ -87,7 +87,7 @@ def _product_details(product: Product) -> str:
     if product.best_sellers_rank:
         ranks = ", ".join(f"#{rank.rank:,} in {rank.category}" for rank in product.best_sellers_rank)
         lines.append(f"Best Sellers Rank: {ranks}")
-    return _section("Details", lines)
+    return section("Details", lines)
 
 
 def _review(review: ProductReview) -> str:
@@ -96,7 +96,7 @@ def _review(review: ProductReview) -> str:
     date = review.date.isoformat() if review.date else None
     verified = "Verified Purchase" if review.verified_purchase else None
     lines = [
-        _notes(review.author, review.country, date, verified, helpful),
+        notes(review.author, review.country, date, verified, helpful),
         review.variant,
         review.text,
     ]

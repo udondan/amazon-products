@@ -40,6 +40,10 @@ READ_ONLY_URLS = [
     re.compile(r"/s\?(?=(?:[^#]*&)?k=)[^#]*"),
     # Product page, also with a language prefix and the title before it, e.g. /-/en/Anker-Cable/dp/B0DXDTX47W
     re.compile(r"(?:/[^/?#]+){0,3}/dp/[A-Z0-9]{10}(?:/[^?#]*)?(?:\?[^#]*)?"),
+    # All offers of a product
+    re.compile(r"/gp/product/ajax/aodAjaxMain\?(?=(?:[^#]*&)?asin=[A-Z0-9]{10}(?:&|$))[^#]*"),
+    # Profile of a seller
+    re.compile(r"/sp\?(?=(?:[^#]*&)?seller=[A-Z0-9]+(?:&|$))[^#]*"),
 ]
 
 #: Status of the page Amazon blocks robots with, e.g. "Sorry! Something went wrong!" or "Tut uns Leid!".

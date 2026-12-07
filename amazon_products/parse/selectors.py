@@ -105,3 +105,52 @@ PRODUCT_REVIEW_VARIANT = "[data-hook='format-strip']"
 PRODUCT_REVIEW_VERIFIED = "[data-hook='avp-badge']"
 PRODUCT_REVIEW_TEXT = "[data-hook='reviewRichContentContainer'], [data-hook='review-body']"
 PRODUCT_REVIEW_HELPFUL = "[data-hook='helpful-vote-statement']"
+
+# All offers of a product (/gp/product/ajax/aodAjaxMain)
+OFFERS_CONTAINER = "#aod-container"
+OFFERS_TITLE = "#aod-asin-title-text"
+OFFERS_TOTAL = "#aod-total-offer-count"
+#: The featured offer and the others. Their ids are repeated in every offer.
+OFFERS = "#aod-pinned-offer, #aod-offer"
+OFFERS_FEATURED_ID = "aod-pinned-offer"
+OFFER_CONDITION = "#aod-offer-heading"
+OFFER_CONDITION_COMMENT = "#aod-condition-container .expandable-expanded-text"
+OFFER_PRICE = ".apex-pricetopay-value [aria-hidden='true']"
+OFFER_LIST_PRICE = ".apex-basisprice-value .a-offscreen"
+OFFER_UNIT_PRICE = ".apex-priceperunit-value"
+OFFER_PROMOTIONS = "[id^='aod-offer-promotion'] [id^='promoMessage']"
+OFFER_DELIVERY = "#mir-layout-DELIVERY_BLOCK-slot-PRIMARY_DELIVERY_MESSAGE_LARGE"
+OFFER_DELIVERY_PRICE = "[data-csa-c-delivery-price]"
+OFFER_PRIME = "i.a-icon-prime"
+OFFER_SHIPS_FROM = "#aod-offer-shipsFrom .a-col-right > span"
+OFFER_SOLD_BY = "#aod-offer-soldBy .a-col-right > a, #aod-offer-soldBy .a-col-right > span"
+OFFER_SELLER_LINK = "#aod-offer-soldBy a[href*='seller=']"
+OFFER_SELLER_RATING = "#aod-offer-seller-rating .a-icon-alt"
+OFFER_SELLER_RATING_COUNT = "#aod-offer-seller-rating [id^='seller-rating-count']"
+
+# The profile of a seller (/sp?seller=ID)
+SELLER_NAME = "#seller-name"
+SELLER_SUMMARY = "#seller-info-feedback-summary"
+#: The ratings over periods, by the period they are of.
+SELLER_RATINGS = {
+    "30 days": "#rating-thirty",
+    "90 days": "#rating-ninety",
+    "12 months": "#rating-year",
+    "lifetime": "#rating-lifetime",
+}
+SELLER_RATING_STARS = "[id^='effective-timeperiod-rating-'][id$='-description']"
+SELLER_RATING_COUNT = "[id$='-num']"
+SELLER_HISTOGRAM_ROW = "#seller-feedback-summary-histogram tr[id^='star']"
+SELLER_HISTOGRAM_SHARE = "[role='progressbar'][aria-valuenow]"
+SELLER_PHONE = "#seller-contact-phone"
+SELLER_DETAILS = "#page-section-detail-seller-info .a-row"
+SELLER_DETAIL_NAME = ".a-text-bold"
+SELLER_DETAIL_ADDRESS_CLASS = "indent-left"
+SELLER_FEEDBACK = "#feedback-table .feedback-row:not(.feedback-row-template)"
+SELLER_FEEDBACK_RATING = ".feedback-stars .a-icon-alt"
+SELLER_FEEDBACK_TEXT = ".feedback-main .feedback-text"
+SELLER_FEEDBACK_AUTHOR = ".feedback-main .feedback-rater"
+SELLER_FEEDBACK_AMAZON_MESSAGE = ".feedback-main .feedback-suppressed > span:not(.a-text-bold)"
+SELLER_FEEDBACK_RESPONSE = ".feedback-response .feedback-text"
+#: The full text of a long text, which also has a shortened copy.
+EXPANDED_TEXT = ".expandable-expanded-text"

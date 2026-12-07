@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -6,11 +7,18 @@ import responses
 
 from amazon_products.client import ProductsClient
 from amazon_products.exceptions import FilterError, NotFoundError, ProductsError
-from amazon_products.models import Category, SearchQuery
+from amazon_products.models import Category, OfferFilter, SearchQuery
 from tests.conftest import (
+    COM_BASE_URL,
+    COM_OFFERS,
+    COM_OFFERS_ASIN,
+    COM_OFFERS_FILTERED,
+    COM_OFFERS_NONE,
+    COM_OFFERS_PAGE_2,
     DE_ANKER,
     DE_BASE_URL,
     DE_FOUR_STARS,
+    DE_OFFERS,
     DE_PRIME,
     DE_PRODUCT,
     DE_PRODUCT_ASIN,
@@ -18,6 +26,8 @@ from tests.conftest import (
     DE_SEARCH_FILTERED,
     DE_SEARCH_PAGE_2,
     DE_SEARCH_URL,
+    DE_SELLER,
+    DE_SELLER_ID,
     TEXT_HTML_UTF8,
     html_response,
     make_session,
@@ -236,3 +246,140 @@ def test_asin_of(client: ProductsClient, value: str) -> None:
 def test_asin_of_invalid(client: ProductsClient, value: str, message: str) -> None:
     with pytest.raises(ProductsError, match=message):
         client.asin_of(value)
+
+
+def offers_url(base_url: str = DE_BASE_URL, asin: str = DE_PRODUCT_ASIN) -> re.Pattern[str]:
+    return re.compile(re.escape(f"{base_url}/gp/product/ajax/aodAjaxMain?asin={asin}&pageno=") + r".*")
+
+
+def test_offers(client: ProductsClient, mock: responses.RequestsMock) -> None:
+    html_response(mock, offers_url(), DE_OFFERS)
+    offers = client.offers(f"{DE_BASE_URL}/dp/{DE_PRODUCT_ASIN}", pages=3)
+    # The total of 3 is reached on the first page
+    assert request_urls(mock) == [f"{DE_BASE_URL}/gp/product/ajax/aodAjaxMain?asin={DE_PRODUCT_ASIN}&pageno=1"]
+    assert (offers.asin, offers.filters, offers.total_offers, offers.pages) == (DE_PRODUCT_ASIN, [], 3, 1)
+    assert offers.url == request_urls(mock)[0]
+    assert offers.title is not None
+    assert len(offers.offers) == 4
+    assert offers.offers[0].featured
+
+
+def test_offers_unknown_total(client: ProductsClient, mock: responses.RequestsMock) -> None:
+    """Without a stated total, the pages are loaded up to the limit."""
+    html = read_fixture(DE_OFFERS).replace('<input id="aod-total-offer-count" type="hidden" value="3">', "")
+    mock.add(responses.GET, offers_url(), body=html, content_type=TEXT_HTML_UTF8)
+    offers = client.offers(DE_PRODUCT_ASIN, pages=2)
+    assert [params(url)["pageno"] for url in request_urls(mock)] == [["1"], ["2"]]
+    assert (offers.pages, offers.total_offers, len(offers.offers)) == (2, None, 8)
+
+
+def test_offers_pages(tmp_path: Path, mock: responses.RequestsMock) -> None:
+    client = ProductsClient(make_session(tmp_path, "amazon.com", logged_in=False), delay=0)
+    url = offers_url(COM_BASE_URL, COM_OFFERS_ASIN)
+    html_response(mock, url, COM_OFFERS)
+    html_response(mock, url, COM_OFFERS_PAGE_2)
+    offers = client.offers(COM_OFFERS_ASIN, pages=2)
+    assert [params(url)["pageno"] for url in request_urls(mock)] == [["1"], ["2"]]
+    assert (offers.pages, offers.total_offers, len(offers.offers)) == (2, 51, 21)
+    assert offers.parse_errors == []
+
+
+def test_offers_filters(tmp_path: Path, mock: responses.RequestsMock) -> None:
+    """With filters, the featured offer is left out, and no page is loaded after the total is reached."""
+    client = ProductsClient(make_session(tmp_path, "amazon.com", logged_in=False), delay=0)
+    html_response(mock, offers_url(COM_BASE_URL, COM_OFFERS_ASIN), COM_OFFERS_FILTERED)
+    filters = [OfferFilter.USED_LIKE_NEW, OfferFilter.PRIME, OfferFilter.USED_LIKE_NEW]
+    offers = client.offers(COM_OFFERS_ASIN, filters=filters, pages=5)
+    assert len(mock.calls) == 1
+    assert params(request_urls(mock)[0])["filters"] == ['{"all":true,"usedLikeNew":true,"primeEligible":true}']
+    assert offers.filters == [OfferFilter.USED_LIKE_NEW, OfferFilter.PRIME]
+    assert (offers.total_offers, len(offers.offers)) == (8, 8)
+    assert not any(offer.featured for offer in offers.offers)
+
+
+def test_offers_none(tmp_path: Path, mock: responses.RequestsMock) -> None:
+    client = ProductsClient(make_session(tmp_path, "amazon.com", logged_in=False), delay=0)
+    html_response(mock, offers_url(COM_BASE_URL), COM_OFFERS_NONE)
+    offers = client.offers(DE_PRODUCT_ASIN, pages=2)
+    assert (len(mock.calls), offers.offers, offers.total_offers) == (1, [], 0)
+
+
+def test_offers_later_page_fails(tmp_path: Path, mock: responses.RequestsMock) -> None:
+    client = ProductsClient(make_session(tmp_path, "amazon.com", logged_in=False), delay=0)
+    url = offers_url(COM_BASE_URL, COM_OFFERS_ASIN)
+    html_response(mock, url, COM_OFFERS)
+    mock.get(url, body=BROKEN_PAGE, content_type=TEXT_HTML_UTF8)
+    offers = client.offers(COM_OFFERS_ASIN, pages=3)
+    # The second page is tried twice, then the offers end
+    assert len(mock.calls) == 3
+    assert (offers.pages, len(offers.offers)) == (1, 11)
+    assert [error.message for error in offers.parse_errors] == ["The page lists no offers"]
+
+
+def test_offers_later_page_missing(tmp_path: Path, mock: responses.RequestsMock) -> None:
+    client = ProductsClient(make_session(tmp_path, "amazon.com", logged_in=False), delay=0)
+    url = offers_url(COM_BASE_URL, COM_OFFERS_ASIN)
+    html_response(mock, url, COM_OFFERS)
+    mock.get(url, body="<p>not found</p>", status=404, content_type=TEXT_HTML_UTF8)
+    offers = client.offers(COM_OFFERS_ASIN, pages=3)
+    assert len(mock.calls) == 2
+    assert [error.url for error in offers.parse_errors] == [request_urls(mock)[1]]
+    assert "pageno=2" in offers.parse_errors[0].url
+
+
+def test_offers_first_page_fails(client: ProductsClient, mock: responses.RequestsMock) -> None:
+    mock.get(offers_url(), body=BROKEN_PAGE, content_type=TEXT_HTML_UTF8)
+    with pytest.raises(ProductsError, match="The page lists no offers"):
+        client.offers(DE_PRODUCT_ASIN)
+
+
+def test_offers_no_pages(client: ProductsClient) -> None:
+    with pytest.raises(ProductsError, match="At least one page"):
+        client.offers(DE_PRODUCT_ASIN, pages=0)
+
+
+def test_seller(client: ProductsClient, mock: responses.RequestsMock) -> None:
+    html_response(mock, f"{DE_BASE_URL}/sp?seller={DE_SELLER_ID}", DE_SELLER)
+    seller = client.seller(f"{DE_BASE_URL}/sp?ie=UTF8&seller={DE_SELLER_ID}&asin={DE_PRODUCT_ASIN}")
+    assert request_urls(mock) == [f"{DE_BASE_URL}/sp?seller={DE_SELLER_ID}"]
+    assert (seller.id, seller.name, seller.url) == (DE_SELLER_ID, "AnkerDirect DE", request_urls(mock)[0])
+
+
+def test_seller_not_found(client: ProductsClient, mock: responses.RequestsMock) -> None:
+    mock.get(f"{DE_BASE_URL}/sp?seller={DE_SELLER_ID}", body="<p>not found</p>", status=404)
+    with pytest.raises(NotFoundError):
+        client.seller(DE_SELLER_ID)
+
+
+def test_seller_broken(client: ProductsClient, mock: responses.RequestsMock) -> None:
+    mock.get(f"{DE_BASE_URL}/sp?seller={DE_SELLER_ID}", body=BROKEN_PAGE, content_type=TEXT_HTML_UTF8)
+    with pytest.raises(ProductsError, match="The page has no seller name"):
+        client.seller(DE_SELLER_ID)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        DE_SELLER_ID,
+        f" {DE_SELLER_ID} ",
+        f"{DE_BASE_URL}/sp?seller={DE_SELLER_ID}",
+        f"{DE_BASE_URL}/-/en/gp/aag/main?seller={DE_SELLER_ID}&isAmazonFulfilled=1",
+    ],
+)
+def test_seller_id_of(client: ProductsClient, value: str) -> None:
+    assert client.seller_id_of(value) == DE_SELLER_ID
+
+
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        ("a2pgpjl0bblhlx", "is no seller ID or URL"),
+        ("B0DXDTX47W", "is no seller ID or URL"),
+        (f"https://www.amazon.com/sp?seller={DE_SELLER_ID}", "is not a page of https://www.amazon.de"),
+        (f"{DE_BASE_URL}/sp?seller=", "is no seller ID or URL"),
+        (f"{DE_BASE_URL}/dp/{DE_PRODUCT_ASIN}", "is no seller ID or URL"),
+    ],
+)
+def test_seller_id_of_invalid(client: ProductsClient, value: str, message: str) -> None:
+    with pytest.raises(ProductsError, match=message):
+        client.seller_id_of(value)

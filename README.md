@@ -11,7 +11,7 @@
 > Unofficial community project. Not affiliated with, endorsed or authorized by Amazon.
 
 Search Amazon from the command line or from Python, with the filters of the results page, and read the details of
-products, as text or JSON. Strictly read-only.
+products, all their offers and the profiles of sellers, as text or JSON. Strictly read-only.
 
 Built on [amazon-auth](https://github.com/alexdlaird/amazon-auth), which handles login and the session, and requests
 every page in English. Every Amazon site that offers its pages in English is supported; so far it is tested with
@@ -52,6 +52,8 @@ amazon-products --domain amazon.de search "usb c kabel" --prime --min-rating 4 -
 amazon-products --domain amazon.de search "usb c kabel" --brand Anker --max-price 20 --json
 amazon-products --domain amazon.de filters "usb c kabel"
 amazon-products --domain amazon.de product B0DXDTX47W
+amazon-products --domain amazon.com offers 0735211299 --condition used --pages 3
+amazon-products --domain amazon.de seller A2PGPJL0BBLHLX
 ```
 
 `--domain` selects the Amazon site. Without it, the domain configured for amazon-auth is used (`amazon.com` by
@@ -178,6 +180,73 @@ Colour Name:
 `[x]` marks the option of the product shown; each option names the ASIN of its product. `--json` prints all fields,
 see [JSON](#json).
 
+### `offers`
+
+`offers` lists the offers of a product by all sellers, by its ASIN or the URL of its page, as Amazon's page of all
+offers shows them: the featured offer of the buy box first, then the others, the cheapest first, ten to a page.
+
+```text
+$ amazon-products --domain amazon.de offers B0DXDTX47W
+Anker 240 W USB C to USB C Cable PD 3.1 [Pack of 2] 1.8 m | USB C Charging Cable for iPhone 18 Pro Max/…
+B0DXDTX47W · 3 of 3 offers
+
+Featured offer: 12.99 EUR  + 0 EUR shipping  (6.50 EUR/count)
+  New · Prime
+  Sold by AnkerDirect DE (A2PGPJL0BBLHLX) · 5★ · 206,117 ratings · 99% positive (last 12 months)
+  Ships from Amazon
+  FREE delivery Today 14:00 - 18:00 on qualifying orders over €29. Order within 2 hrs 25 mins
+  Buy 4, save 5%
+
+Offer: 19.28 EUR  + 0 EUR shipping  (9.64 EUR/count)
+  New · Prime
+  Sold by DGAW GmbH (A1WHQ52IM2BKJ7) · 5★ · 31 ratings · 96% positive (last 12 months)
+  Ships from Amazon
+  FREE delivery Today 18:00 - 22:00 on qualifying orders over €29. Order within 1 hr
+…
+```
+
+The count in the heading leaves the featured offer out, as Amazon's does.
+
+| Option | |
+| --- | --- |
+| `--condition` | `new`, `used`, `like-new`, `very-good`, `good`, `acceptable` or `collectible`. Repeatable: any of them |
+| `--prime` | Only offers with Prime delivery |
+| `--free-shipping` | Only offers with free delivery |
+| `--pages N` | The most pages to load, default 1. Loading stops early when all offers are listed |
+
+With filters, the featured offer is left out, as Amazon shows it whatever the filters.
+
+### `seller`
+
+`seller` shows the profile of a seller, by its ID or a URL of the site with the ID (`seller=…`), e.g. of its profile:
+its ratings, the share of each star, its business details and the latest feedback. The IDs are those of `offers` and
+of `product`.
+
+```text
+$ amazon-products --domain amazon.de seller A2PGPJL0BBLHLX
+AnkerDirect DE
+A2PGPJL0BBLHLX · https://www.amazon.de/sp?seller=A2PGPJL0BBLHLX
+4.9★ · 99% positive · 10,217 ratings in 12 months
+
+Ratings:
+  30 days · 4.9★ · 1,048 ratings
+  90 days · 4.9★ · 2,629 ratings
+  12 months · 4.9★ · 10,217 ratings
+  lifetime · 4.9★ · 206,117 ratings
+  5★ 94%  4★ 5%  3★ 0%  2★ 0%  1★ 0%
+
+Business:
+  Business Name: Anker Technology (UK) Ltd
+  Business Type: Privately-owned business
+  Address: 39, Clarendon Road, WATFORD, Hertfordshire, WD17 1JA, GB
+…
+
+Feedback: 5★
+  Customer 1 · 2026-12-07
+  Alles bestens, vielen Dank!
+…
+```
+
 ### Global options
 
 | Option | |
@@ -189,10 +258,10 @@ see [JSON](#json).
 
 ### Errors
 
-The exit status is 0 on success and 1 on an error, which is printed as a message. A results page after the first one
-that cannot be loaded or read ends the search early: the results so far are printed, the error goes to stderr, and the
-exit status is 2. In JSON, such errors are listed in `parse_errors`. A product that does not exist is an error
-(`The page … does not exist.`).
+The exit status is 0 on success and 1 on an error, which is printed as a message. A results page or page of offers
+after the first one that cannot be loaded or read ends the search or the list early: the results so far are printed,
+the error goes to stderr, and the exit status is 2. In JSON, such errors are listed in `parse_errors`. A product or
+seller that does not exist is an error (`The page … does not exist.`).
 
 A page that cannot be loaded or read is loaded once more, unless it does not exist. If it fails again, it is saved to
 `~/.cache/amazon-products/failed` (or below `$XDG_CACHE_HOME`), so its structure can be analyzed, and the message names
@@ -323,6 +392,85 @@ to sign in.
 - `images` are the URLs of the images in full size, the main image first.
 - `reviews` are the reviews the product page shows, usually up to 13.
 
+`offers --json` prints the product and its offers:
+
+```json
+{
+  "asin": "B0DXDTX47W",
+  "url": "https://www.amazon.de/gp/product/ajax/aodAjaxMain?asin=B0DXDTX47W&pageno=1",
+  "title": "Anker 240 W USB C to USB C Cable PD 3.1 [Pack of 2] 1.8 m | …",
+  "filters": [],
+  "offers": [
+    {
+      "price": {"amount": "12.99", "currency": "EUR"},
+      "list_price": null,
+      "unit_price": {"amount": "6.50", "currency": "EUR"},
+      "unit": "count",
+      "shipping": {"amount": "0", "currency": "EUR"},
+      "condition": "New",
+      "condition_comment": null,
+      "seller_name": "AnkerDirect DE",
+      "seller_id": "A2PGPJL0BBLHLX",
+      "seller_rating": "5",
+      "seller_rating_count": 206117,
+      "seller_positive_percent": 99,
+      "seller_positive_period": "last 12 months",
+      "ships_from": "Amazon",
+      "delivery": "FREE delivery Today 14:00 - 18:00 on qualifying orders over €29. Order within 2 hrs 25 mins",
+      "prime": true,
+      "promotions": ["Buy 4, save 5%"],
+      "featured": true
+    }
+  ],
+  "total_offers": 3,
+  "pages": 1,
+  "parse_errors": []
+}
+```
+
+- `filters` are the IDs of the filters on Amazon's page: `new`, `used`, `usedLikeNew`, `usedVeryGood`, `usedGood`,
+  `usedAcceptable`, `collectible`, `primeEligible` and `freeShipping`.
+- `featured` marks the offer of the buy box. `total_offers` is the number of the other offers that match the filters,
+  as the first page states it.
+- `shipping` is `0` for free delivery and `null` if the page does not name the cost. `seller_id` is `null` if Amazon
+  itself sells the product.
+- `seller_rating` is the star rating of the seller, as the star icon of the page shows it, rounded to half stars.
+
+`seller --json` prints the profile:
+
+```json
+{
+  "id": "A2PGPJL0BBLHLX",
+  "url": "https://www.amazon.de/sp?seller=A2PGPJL0BBLHLX",
+  "name": "AnkerDirect DE",
+  "rating": "4.9",
+  "positive_percent": 99,
+  "rating_count": 10217,
+  "ratings": [{"period": "30 days", "rating": "4.9", "count": 1048}, {"period": "lifetime", "rating": "4.9", "count": 206117}],
+  "rating_histogram": {"5": 94, "4": 5, "3": 0, "2": 0, "1": 0},
+  "customer_service_phone": "+00 000000000",
+  "business_details": {"Business Name": "Anker Technology (UK) Ltd", "VAT Number": "DE295307777"},
+  "business_address": ["39", "Clarendon Road", "WATFORD", "Hertfordshire", "WD17 1JA", "GB"],
+  "feedback": [
+    {
+      "rating": 5,
+      "text": "Alles bestens, vielen Dank!",
+      "author": "…",
+      "date": "2026-12-07",
+      "amazon_message": null,
+      "response": null
+    }
+  ]
+}
+```
+
+- `rating`, `positive_percent` and `rating_count` are those of the last 12 months; `ratings` lists each period the
+  page shows.
+- `business_details` holds the details of the seller as the page lists them, `business_address` the lines of its
+  address.
+- `feedback` is the latest feedback the page shows. `amazon_message` is Amazon's note on it, e.g. that Amazon takes
+  responsibility for an order it fulfilled, and `response` the seller's answer.
+
 ## Library
 
 ```python
@@ -332,7 +480,7 @@ from amazonauth.conf import AmazonAuthConfig
 from amazonauth.session import AmazonSession
 
 from amazon_products.client import ProductsClient
-from amazon_products.models import SearchQuery, Sort
+from amazon_products.models import OfferFilter, SearchQuery, Sort
 from amazon_products.serialize import to_json
 
 session = AmazonSession(config=AmazonAuthConfig(data={"domain": "amazon.de"}))  # signed in with `login`, or not
@@ -344,6 +492,9 @@ if result.parse_errors:  # the result is incomplete
     print(to_json(result.parse_errors))
 print(to_json(client.filters(SearchQuery("usb c kabel"))))
 print(to_json(client.product("B0DXDTX47W")))  # or the URL of the product page
+offers = client.offers("0735211299", filters=[OfferFilter.USED, OfferFilter.PRIME], pages=3)
+print(to_json(offers))  # offers.parse_errors as for search()
+print(to_json(client.seller("A2PGPJL0BBLHLX")))  # or a URL with seller=…
 ```
 
 `SearchQuery` holds every filter of `search`: `category`, `node`, `min_price`, `max_price`, `brands`, `min_rating`,
@@ -352,7 +503,10 @@ print(to_json(client.product("B0DXDTX47W")))  # or the URL of the product page
 `exclude_sponsored`. It raises `FilterError` for a filter the page does not offer and `ProductsError` if the first
 results page cannot be loaded or read (all errors of `amazon_products.exceptions` derive from it). `product()`
 raises `NotFoundError` for a product that does not exist, and `ProductsError` for a value that is no ASIN or product
-URL of the session's site, or a page that cannot be loaded or read.
+URL of the session's site, or a page that cannot be loaded or read. `offers()` takes the same values, `filters` (any
+`OfferFilter`; conditions are alternatives, the other filters must all match) and `pages`, and fails like `search()`:
+only a failure of the first page raises. `seller()` takes a seller ID or a URL of the session's site with one, and
+raises like `product()`. `asin_of()` and `seller_id_of()` return the ASIN or seller ID of such a value.
 
 `ProductsClient` also takes `delay` (seconds between two requests, default 1.5), `retry_delay` (seconds before loading
 a failed page again, default 5) and `failed_dir` (where failed pages are saved, default
@@ -362,8 +516,9 @@ The parsers in `amazon_products.parse` are pure functions of the page HTML and s
 
 ## Read-only
 
-The client only sends `GET` requests, and only for results pages (`/s?k=…`) and product pages (`/dp/ASIN`). Every URL is checked against an
-allow-list, including its host, before it is requested, and so is every redirect before it is followed. Nothing else
+The client only sends `GET` requests, and only for results pages (`/s?k=…`), product pages (`/dp/ASIN`), the pages
+of all offers of a product (`/gp/product/ajax/aodAjaxMain?asin=…`) and seller profiles (`/sp?seller=…`). Every URL
+is checked against an allow-list, including its host, before it is requested, and so is every redirect before it is followed. Nothing else
 of the site is requested, signed in or not, not even the sign-in page.
 
 ## Sites
