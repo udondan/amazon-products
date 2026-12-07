@@ -130,8 +130,8 @@ The script builds a new page from the parts the parser reads: the departments, t
 result count, the results and the link to the next page. It leaves out everything else, among it scripts, the header
 with your name and address, the "Purchased …" badges, hidden inputs, tracking parameters of links and all attributes
 the parser does not read. Of a product page it keeps the parts listed in `PRODUCT_PARTS`, without the delivery
-address, and replaces the names of the reviewers by `Reviewer 1`, `Reviewer 2` and so on, everywhere in their
-review (also in labels such as "Report review by …"), without their pictures and profile links. Of a page of all reviews it keeps the parts listed in `REVIEWS_PARTS`, the reviews and
+address, and replaces the names of the reviewers by `Reviewer 1`, `Reviewer 2` and so on, also in the labels of
+their review such as "Report review by …", without their pictures and profile links. Of a page of all reviews it keeps the parts listed in `REVIEWS_PARTS`, the reviews and
 the button to the next page, anonymized as on a product page, and replaces the settings of the page, which hold your
 customer ID and a token, by the path of the next pages and the placeholder token `csrf-token`, and the position of the next page by
 `page-2-token` and so on. A later page of reviews

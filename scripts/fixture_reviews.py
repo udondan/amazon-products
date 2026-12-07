@@ -18,6 +18,8 @@ REVIEWS_PARTS = [
     "#histogramTable",
     selectors.REVIEWS_COUNT,
 ]
+#: The attributes that hold text for people
+TEXT_ATTRIBUTES = {"aria-label", "alt", "title"}
 #: A label with the name of a reviewer, e.g. "Report review by <name>". Group: the text before the name.
 REVIEW_BY = re.compile(r"(\breview by ).+", re.IGNORECASE)
 #: The placeholder of the token the next pages of reviews are requested with
@@ -110,18 +112,17 @@ def anonymize_reviewers(body: Tag) -> None:
 
 
 def _replace_names(review: Tag, names: set[str], placeholder: str) -> None:
-    """Replace ``names`` by ``placeholder`` in all texts and attribute values of ``review``, and the name in every
-    label "... review by <name>", which is also there when the author was already replaced."""
+    """Replace ``names``, as whole words, by ``placeholder`` in the labels of ``review``, and the name in every label
+    "... review by <name>", which is also there when the author was already replaced. Attributes that are no text
+    for people, e.g. ``data-hook`` and ``class``, and the texts the parser reads stay as they are."""
+    patterns = [re.compile(rf"(?<!\w){re.escape(name)}(?!\w)") for name in names]
 
     def replace(value: str) -> str:
-        for name in names:
-            value = value.replace(name, placeholder)
+        for pattern in patterns:
+            value = pattern.sub(placeholder, value)
         return value
 
     for tag in [review, *review.find_all(True)]:
-        for key, value in tag.attrs.items():
-            if isinstance(value, str):
+        for key in TEXT_ATTRIBUTES & set(tag.attrs):
+            if isinstance(value := tag[key], str):
                 tag[key] = REVIEW_BY.sub(rf"\g<1>{placeholder}", replace(value))
-    for string in review.find_all(string=True):
-        if (replaced := replace(string)) != string:
-            string.replace_with(replaced)
