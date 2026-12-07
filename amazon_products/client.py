@@ -12,10 +12,12 @@ from bs4 import BeautifulSoup
 
 from amazon_products import query as q
 from amazon_products import review_query as rq
+from amazon_products.constants import NativeLanguageConstants
 from amazon_products.exceptions import NotFoundError, ProductsError
 from amazon_products.locales import get_locale
 from amazon_products.models import (
     FilterGroup,
+    Language,
     OfferFilter,
     OffersPage,
     ParseError,
@@ -54,7 +56,9 @@ class ProductsClient:
     """Search Amazon and read its pages, strictly read-only.
 
     :param session: A session of amazon-auth. Signed in or not: on some sites (e.g. amazon.de) Amazon's bot
-        protection only lets the requests of a signed-in session pass.
+        protection only lets the requests of a signed-in session pass. Its pages are in English, or in the site's
+        own language if its config has the ``constants_class``
+        :data:`~amazon_products.constants.NATIVE_LANGUAGE_CONSTANTS`.
     :param delay: Seconds to wait between two requests. Up to half of it is added at random.
     :param retry_delay: Seconds to wait before loading a page a second time that could not be loaded or read.
     :param failed_dir: The directory where pages that could not be read are saved, see
@@ -70,7 +74,11 @@ class ProductsClient:
     ) -> None:
         self.loader = PageLoader(session, delay=delay, retry_delay=retry_delay, failed_dir=failed_dir)
         self.base_url = self.loader.base_url
-        self.locale = get_locale(self.base_url)
+        #: The language of the pages, as the session requests them.
+        self.language = (
+            Language.NATIVE if isinstance(session.config.constants, NativeLanguageConstants) else Language.ENGLISH
+        )
+        self.locale = get_locale(self.base_url, self.language)
 
     def search(
         self,

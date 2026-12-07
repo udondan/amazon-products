@@ -110,8 +110,9 @@ SELLER_PARTS = [
     "#page-section-detail-seller-info",
     "#feedback-table",
 ]
-#: The name of the customer in the byline of a rating of a seller, e.g. "By Jane on December 7, 2026."
-FEEDBACK_AUTHOR_RE = re.compile(r"^(\s*By\s+).+?(\s+on\s+)")
+#: The name of the customer in the byline of a rating of a seller, e.g. "By Jane on December 7, 2026." or
+#: "Von Jane am 7. Dezember 2026."
+FEEDBACK_AUTHOR_RE = re.compile(r"^(\s*(?:By|Von)\s+).+?(\s+(?:on|am)\s+)")
 #: The contacts of a seller, which may be those of a person, and the placeholders they are replaced by
 SELLER_CONTACTS = [
     (dict(CHECKS)["e-mail address"], "seller@example.com"),
@@ -175,7 +176,10 @@ def extract_seller(raw: BeautifulSoup, body: Tag) -> None:
         if (part := raw.select_one(selector)) is not None:
             body.append(clean(part))
     for number, byline in enumerate(body.select(selectors.SELLER_FEEDBACK_AUTHOR), 1):
-        byline.string = FEEDBACK_AUTHOR_RE.sub(rf"\g<1>Customer {number}\g<2>", byline.get_text(" ", strip=True))
+        text = byline.get_text(" ", strip=True)
+        # A byline in an unknown format is replaced as a whole, so no name can survive
+        anonymized, count = FEEDBACK_AUTHOR_RE.subn(rf"\g<1>Customer {number}\g<2>", text)
+        byline.string = anonymized if count else f"Customer {number}"
     for text in body.find_all(string=True):
         replaced = str(text)
         for pattern, placeholder in SELLER_CONTACTS:

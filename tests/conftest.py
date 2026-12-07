@@ -10,13 +10,16 @@ from amazonauth.conf import AmazonAuthConfig
 from amazonauth.session import AmazonSession
 from bs4 import BeautifulSoup
 
+from amazon_products.constants import NATIVE_LANGUAGE_CONSTANTS
 from amazon_products.locales import get_locale
 from amazon_products.locales.base import ProductsLocale
+from amazon_products.models import Language
 
 FIXTURES = Path(__file__).parent / "fixtures"
 HTML_PARSER = "html.parser"
 TEXT_HTML_UTF8 = "text/html;charset=UTF-8"
 
+DE_DOMAIN = "amazon.de"
 DE_BASE_URL = "https://www.amazon.de"
 COM_BASE_URL = "https://www.amazon.com"
 #: The first results page of "usb c kabel" on amazon.de, 22 results of "over 20,000", with a next page.
@@ -72,6 +75,22 @@ DE_REVIEWS_AJAX_URL = re.compile(re.escape(DE_BASE_URL) + r"/portal/customer-rev
 DE_PRIME = "p_85:20943776031"
 DE_FOUR_STARS = "p_72:419117031"
 DE_ANKER = "p_123:3271"
+#: The pages of amazon.de in German (``--language native``): the same searches, product, offers, seller and reviews
+#: as the English ones above.
+#: "usb c kabel": 22 results of "more than 20.000", with a next page.
+DE_NATIVE_SEARCH = "de/native/search.html"
+#: "usb c kabel" filtered by Prime, 4 stars & up and the brand Anker: 22 of 124 results.
+DE_NATIVE_SEARCH_FILTERED = "de/native/search-filtered.html"
+#: :data:`DE_PRODUCT` in German.
+DE_NATIVE_PRODUCT = "de/native/product.html"
+#: :data:`DE_OFFERS` in German: the featured offer and three others.
+DE_NATIVE_OFFERS = "de/native/offers.html"
+#: :data:`DE_SELLER` in German.
+DE_NATIVE_SELLER = "de/native/seller.html"
+#: :data:`DE_REVIEWS` in German: 10 of 3.036.
+DE_NATIVE_REVIEWS = "de/native/reviews.html"
+#: The second page of :data:`DE_NATIVE_REVIEWS`.
+DE_NATIVE_REVIEWS_PAGE_2 = "de/native/reviews-page-2.txt"
 #: Any search results page of amazon.de or amazon.com.
 DE_SEARCH_URL = re.compile(re.escape(DE_BASE_URL) + r"/s\?.*")
 COM_SEARCH_URL = re.compile(re.escape(COM_BASE_URL) + r"/s\?.*")
@@ -104,7 +123,13 @@ CAPTCHA_PAGE = """<html><body><form action="/errors/validateCaptcha">
 
 @pytest.fixture(scope="session")
 def de() -> ProductsLocale:
-    return get_locale("amazon.de")
+    return get_locale(DE_DOMAIN)
+
+
+@pytest.fixture(scope="session")
+def de_native() -> ProductsLocale:
+    """The locale of the pages of amazon.de in German."""
+    return get_locale(DE_DOMAIN, Language.NATIVE)
 
 
 @pytest.fixture(scope="session")
@@ -126,16 +151,18 @@ def mock() -> Iterator[responses.RequestsMock]:
         yield mock
 
 
-def make_session(tmp_path: Path, domain: str = "amazon.de", logged_in: bool = True, debug: bool = False) -> Any:
-    """A session of amazon-auth that only uses files below ``tmp_path``."""
-    config = AmazonAuthConfig(
-        config_path=str(tmp_path / "config.yml"),
-        data={
-            "domain": domain,
-            "cookie_jar_path": str(tmp_path / "cookies.json"),
-            "output_dir": str(tmp_path / "output"),
-        },
-    )
+def make_session(
+    tmp_path: Path, domain: str = DE_DOMAIN, logged_in: bool = True, debug: bool = False, native: bool = False
+) -> Any:
+    """A session of amazon-auth that only uses files below ``tmp_path``, in the site's own language if ``native``."""
+    data = {
+        "domain": domain,
+        "cookie_jar_path": str(tmp_path / "cookies.json"),
+        "output_dir": str(tmp_path / "output"),
+    }
+    if native:
+        data["constants_class"] = NATIVE_LANGUAGE_CONSTANTS
+    config = AmazonAuthConfig(config_path=str(tmp_path / "config.yml"), data=data)
     if logged_in:
         store_login_cookies(config)
     return AmazonSession(config=config, debug=debug)

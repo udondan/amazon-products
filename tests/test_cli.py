@@ -18,6 +18,7 @@ from tests.conftest import (
     COM_OFFERS,
     COM_OFFERS_ASIN,
     DE_BASE_URL,
+    DE_NATIVE_PRODUCT,
     DE_OFFERS,
     DE_PRODUCT,
     DE_PRODUCT_ASIN,
@@ -359,3 +360,42 @@ def test_reviews_partial(mock: responses.RequestsMock) -> None:
     result = run("reviews", DE_PRODUCT_ASIN, "--pages", "2")
     assert result.exit_code == EXIT_PARTIAL, result.output
     assert "The result is incomplete, see parse_errors." in result.output
+
+
+def test_language_native(mock: responses.RequestsMock) -> None:
+    html_response(mock, f"{DE_BASE_URL}/dp/{DE_PRODUCT_ASIN}", DE_NATIVE_PRODUCT)
+    result = run("--language", "native", "product", DE_PRODUCT_ASIN, "--json")
+    assert result.exit_code == 0, result.output
+    data = json.loads(result.output)
+    assert data["title"] == "Anker 240W USB C auf USB C kabel PD 3.1 [2 Stück 1,8m]"
+    assert (data["price"], data["availability"]) == ({"amount": "12.99", "currency": "EUR"}, "Auf Lager")
+    headers = mock.calls[0].request.headers
+    assert headers["Accept-Language"] == "de-DE,de;q=0.9"
+    assert "lc-acbde=de_DE" in headers["Cookie"]
+
+
+def test_language_english(mock: responses.RequestsMock) -> None:
+    html_response(mock, f"{DE_BASE_URL}/dp/{DE_PRODUCT_ASIN}", DE_PRODUCT)
+    result = run("--language", "english", "product", DE_PRODUCT_ASIN)
+    assert result.exit_code == 0, result.output
+    assert "lc-acbde=en_GB" in mock.calls[0].request.headers["Cookie"]
+
+
+def test_language_native_unsupported() -> None:
+    result = run("--domain", "amazon.fr", "--language", "native", "product", DE_PRODUCT_ASIN)
+    assert result.exit_code == 1
+    assert "Error: The own language of amazon.fr is not supported, only English is." in result.output
+
+
+def test_language_native_keeps_check_session_english(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The commands of amazon-auth read its English pages, whatever the language."""
+    sessions: list[Any] = []
+
+    def check_session(self: Any, verify: bool = False) -> bool:
+        sessions.append(self)
+        return True
+
+    monkeypatch.setattr(cli_module.AmazonSession, "check_session", check_session)
+    result = run("--language", "native", "check-session")
+    assert result.exit_code == 0, result.output
+    assert [session.config.constants.REQUEST_COOKIES for session in sessions] == [{"lc-acbde": "en_GB"}]
