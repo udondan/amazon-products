@@ -23,8 +23,6 @@ exclude = [
   '^https://github\.com/udondan/amazon-products/blob/main/',
   # Workflows: one added in the same pull request only resolves once merged.
   '^https://github\.com/udondan/amazon-products/actions/workflows/',
-  # The package page and the maintainability page only exist after the first release and the qlty setup.
-  # TODO: remove once amazon-products is on PyPI and qlty.sh.
-  '^https://pypi\.org/project/amazon-products/',
+  # The qlty.sh project page sends anonymous visitors to its sign-in page.
   '^https://qlty\.sh/gh/udondan/projects/amazon-products',
 ]
