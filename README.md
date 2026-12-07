@@ -1,5 +1,11 @@
 # amazon-products
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/udondan/amazon-products/main/assets/banner-dark.webp">
+  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/udondan/amazon-products/main/assets/banner-light.webp">
+  <img alt="amazon-products: Amazon product search for CLI and Python. Unofficial." src="https://raw.githubusercontent.com/udondan/amazon-products/main/assets/banner-light.webp">
+</picture>
+
 [![PyPI](https://img.shields.io/pypi/v/amazon-products)](https://pypi.org/project/amazon-products/)
 [![Python](https://img.shields.io/pypi/pyversions/amazon-products)](https://pypi.org/project/amazon-products/)
 [![Test](https://github.com/udondan/amazon-products/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/udondan/amazon-products/actions/workflows/test.yml)
