@@ -6,6 +6,15 @@ from decimal import Decimal
 from enum import Enum
 
 
+class Language(Enum):
+    """The language of the pages requested."""
+
+    #: English, on every site that offers it.
+    ENGLISH = "english"
+    #: The site's own language, e.g. German on amazon.de.
+    NATIVE = "native"
+
+
 class Sort(Enum):
     """The orders of search results, by the value of Amazon's ``s`` parameter."""
 

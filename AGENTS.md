@@ -25,7 +25,7 @@ On top of that:
 
 ## Architecture
 
-The package searches Amazon (English pages only) and outputs the results and the filters of the results page, the
+The package searches Amazon (pages in English, or with `--language native` in German on amazon.de) and outputs the results and the filters of the results page, the
 details of products, their reviews, all offers of a product and the profiles of sellers, as JSON or text. Login and the session come from the `amazon-auth` dependency.
 
 - `cli.py`: click group, entry point `amazon-products`. `login`, `logout` and `check-session` are amazon-auth's
@@ -54,8 +54,14 @@ details of products, their reviews, all offers of a product and the profiles of 
   which leaves out the doubled on-screen prices, popovers and hidden elements. `parse/reviews.py` also reads
   the page of all reviews and the stream of a later page. `parse/offers.py` reads a page of offers, `parse/seller.py`
   a seller profile.
-- `locales/`: texts and number formats of the English pages (`en.py`, built on `base.py`), and the currency per site
-  (`SITE_CURRENCIES`). One locale serves every site with English pages.
+- `locales/`: texts and number formats of the English pages (`en.py`) and the German ones (`de.py`), both built on
+  `base.py`, and the currency per site (`SITE_CURRENCIES`). One English locale serves every site with English pages.
+  `get_locale(site, language)` picks the locale of a `Language`; `native_language_of` (`NATIVE_LOCALES`) gives the
+  locale and cookie of a site's own language and refuses the sites whose language is not supported.
+- `constants.py` → `NativeLanguageConstants`: amazon-auth constants that set the language cookie and `Accept-Language`
+  of the site's own language. A session gets them with `constants_class` (`NATIVE_LANGUAGE_CONSTANTS`); the client
+  reads its `language` from them. The CLI builds such a session only for its own commands, so `login`, `logout` and
+  `check-session` keep English.
 - `models.py` holds the dataclasses. `serialize.py` turns them into JSON (amounts as decimal strings). `text.py` does
   the plain-text output, `product_text.py` that of a product, `review_text.py` that of reviews,
   `seller_text.py` that of offers and sellers.

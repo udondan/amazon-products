@@ -51,7 +51,8 @@ uv run pytest tests/test_client.py -k <name>
 ```
 
 Tests never reach Amazon. Every request goes to a mock of [responses](https://github.com/getsentry/responses), which
-serves the pages of `tests/fixtures/<tld>/`. `tests/conftest.py` saves failed pages to a temporary directory, and the
+serves the pages of `tests/fixtures/<tld>/`, and those of `tests/fixtures/<tld>/native/` in the site's own
+language (`--language native`). `tests/conftest.py` saves failed pages to a temporary directory, and the
 CLI tests keep the config and cookies there too.
 
 Every line of `amazon_products/` must be covered by tests (`codecov.yml`). Codecov checks the project and the lines a
@@ -118,6 +119,7 @@ loaded. Some sites need a signed-in session (`login`), see [README.md](README.md
 empty directory. A product page (`product B0DXDTX47W`) is written as `B0DXDTX47W_0.html`, the pages of `offers` as
 `aodAjaxMain_0.html`, `aodAjaxMain_1.html` and so on, the first page of `reviews B0DXDTX47W --pages 2` (signed in) as
 `B0DXDTX47W_0.html` and its second page as `ref=cm_cr_arp_d_paging_btm_2_1.html`, and a seller profile (`seller A2PGPJL0BBLHLX`) as `sp_0.html`.
+Pages in the site's own language are captured with `--language native` and go into `tests/fixtures/<tld>/native/`.
 
 ### 2. Extract the fixtures
 
@@ -138,7 +140,7 @@ customer ID and a token, by the path of the next pages and the placeholder token
 is a stream of JSON updates, not HTML; of it the script keeps the reviews and the button to the page after it. Of a
 page of offers it keeps the title, the offer count and the offers. Of a seller profile it
 keeps the parts listed in `SELLER_PARTS`, replaces the names in the feedback by `Customer 1`, `Customer 2` and so
-on, and e-mail addresses and phone numbers, which may be those of a person, by placeholders. The seller IDs in the
+on (in English "By … on" and German "Von … am" bylines; a byline in another form is replaced as a whole), and e-mail addresses and phone numbers, which may be those of a person, by placeholders. The seller IDs in the
 links stay, the scan warns about them as possible customer IDs; they are public.
 
 Afterwards it checks every page against the values of your cookie jars (`~/.config/amazonorders/cookies*.json`) and

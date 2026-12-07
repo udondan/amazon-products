@@ -15,9 +15,11 @@ from amazonauth.exception import AmazonAuthError
 from amazonauth.session import AmazonSession
 
 from amazon_products.client import ProductsClient
+from amazon_products.constants import NATIVE_LANGUAGE_CONSTANTS
 from amazon_products.exceptions import BotChallengeError, ProductsError, SessionExpiredError
 from amazon_products.models import (
     Condition,
+    Language,
     OfferFilter,
     ParseError,
     ReviewFilters,
@@ -114,9 +116,18 @@ def _command(ctx: click.Context, name: str) -> str:
     default=False,
     help="Log the requests to stderr and write every page to the output directory.",
 )
+@click.option(
+    "--language",
+    type=click.Choice([language.value for language in Language]),
+    default=Language.ENGLISH.value,
+    show_default=True,
+    help="The language of the pages: English, or the site's own language (German on amazon.de).",
+)
 @click.option("--output-dir", help="The directory for the pages written with --debug.")
 @click.pass_context
-def cli(ctx: click.Context, domain: str | None, delay: float, debug: bool, output_dir: str | None) -> None:
+def cli(
+    ctx: click.Context, domain: str | None, delay: float, debug: bool, language: str, output_dir: str | None
+) -> None:
     """Search Amazon and read product details, strictly read-only.
 
     Searching works without signing in on some sites (e.g. amazon.com). Others (e.g. amazon.de) only answer the
@@ -139,6 +150,9 @@ def cli(ctx: click.Context, domain: str | None, delay: float, debug: bool, outpu
     ctx.obj["conf"] = conf
     ctx.obj["amazon_session"] = AmazonSession(debug=debug, io=IOClick(), config=conf)
     ctx.obj["delay"] = delay
+    ctx.obj["debug"] = debug
+    ctx.obj["config_data"] = data
+    ctx.obj["language"] = Language(language)
 
 
 cli.add_command(login)
@@ -147,7 +161,12 @@ cli.add_command(check_session)
 
 
 def _client(ctx: click.Context) -> ProductsClient:
-    return ProductsClient(ctx.obj["amazon_session"], delay=ctx.obj["delay"])
+    session = ctx.obj["amazon_session"]
+    if ctx.obj["language"] is Language.NATIVE:
+        # A session of its own, so login, logout and check-session keep the English pages amazon-auth reads
+        conf = AmazonAuthConfig(data=ctx.obj["config_data"] | {"constants_class": NATIVE_LANGUAGE_CONSTANTS})
+        session = AmazonSession(debug=ctx.obj["debug"], io=IOClick(), config=conf)
+    return ProductsClient(session, delay=ctx.obj["delay"])
 
 
 def _filter(value: str) -> tuple[str, str]:

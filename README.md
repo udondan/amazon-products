@@ -13,9 +13,10 @@
 Search Amazon from the command line or from Python, with the filters of the results page, and read the details of
 products, their reviews, all their offers and the profiles of sellers, as text or JSON. Read-only.
 
-Built on [amazon-auth](https://github.com/alexdlaird/amazon-auth), which handles login and the session, and requests
-every page in English. Every Amazon site that offers its pages in English is supported; so far it is tested with
-amazon.de and amazon.com. See [Sites](#sites).
+Built on [amazon-auth](https://github.com/alexdlaird/amazon-auth), which handles login and the session. Pages are
+requested in English by default, or with `--language native` in the site's own language (so far German on amazon.de).
+Every Amazon site that offers its pages in English is supported; so far it is tested with amazon.de and amazon.com.
+See [Sites](#sites).
 
 ## Installation
 
@@ -55,6 +56,7 @@ amazon-products --domain amazon.de product B0DXDTX47W
 amazon-products --domain amazon.de reviews B0DXDTX47W --sort recent --stars critical --pages 3
 amazon-products --domain amazon.com offers 0735211299 --condition used --pages 3
 amazon-products --domain amazon.de seller A2PGPJL0BBLHLX
+amazon-products --domain amazon.de --language native product B0DXDTX47W
 ```
 
 `--domain` selects the Amazon site. Without it, the domain configured for amazon-auth is used (`amazon.com` by
@@ -287,6 +289,7 @@ Feedback: 5★
 | Option | |
 | --- | --- |
 | `--domain` | The Amazon site, e.g. `amazon.de` |
+| `--language english\|native` | The language of the pages, default `english`. `native` requests them in the site's own language, see [Sites](#sites) |
 | `--delay SECONDS` | The time between two requests, default 1.5. Up to half of it is added at random |
 | `--debug` | Log the requests to stderr and write every loaded page to the output directory |
 | `--output-dir` | The directory of `--debug`, default `./output` |
@@ -597,6 +600,19 @@ is not signed in, and fails like `search()` otherwise. `asin_of()` and `seller_i
 a failed page again, default 5) and `failed_dir` (where failed pages are saved, default
 `~/.cache/amazon-products/failed`).
 
+For the pages in the site's own language (`--language native`), give the session the constants class of
+amazon-products. The client reads the language from the session:
+
+```python
+from amazon_products.constants import NATIVE_LANGUAGE_CONSTANTS
+
+config = AmazonAuthConfig(data={"domain": "amazon.de", "constants_class": NATIVE_LANGUAGE_CONSTANTS})
+client = ProductsClient(AmazonSession(config=config))  # client.language is Language.NATIVE
+```
+
+Creating the session raises `ProductsError` for a site whose own language is not supported. Keep a session with the
+default constants for `login`: amazon-auth reads its pages in English.
+
 The parsers in `amazon_products.parse` are pure functions of the page HTML and send no requests.
 
 ## Read-only
@@ -616,6 +632,12 @@ Nothing else of the site is requested, signed in or not, not even the sign-in pa
 
 All Amazon sites that offer their pages in English use the same English locale, and the currency of the site.
 Sites without English pages, such as amazon.com.br, amazon.com.mx, amazon.com.tr and amazon.pl, are refused.
+
+With `--language native`, the pages are requested in the site's own language: German on amazon.de, and English on the
+English-speaking sites (amazon.com, amazon.co.uk, amazon.ca, amazon.com.au, amazon.in, amazon.ie, amazon.sg and
+amazon.co.za). Other sites are refused with `--language native`, as their languages are not supported yet. The JSON
+keys, the enum values (such as the periods of seller ratings) and the numbers are the same in every language; the texts
+of the page, such as titles, availability, delivery, conditions and labels, are in the language of the page.
 
 Amazon shows prices in the currency of the visitor's country where it can, so amazon.com may show euros to a visitor
 from Germany. The currency in the output is the one the page shows, so it may differ from the site's. Some products

@@ -67,6 +67,14 @@ CHECKS = [
     ),
     # The name of a reviewer in a label such as "Report review by <name>", unless it is the placeholder
     ("reviewer name", re.compile(r"\breview by[ \xa0]+(?!Reviewer \d+$)(\S.*)", re.IGNORECASE)),
+    ("reviewer name", re.compile(r"\bRezension von[ \xa0]+(?!Reviewer \d+[ \xa0])(\S.*?)[ \xa0]+melden\b")),
+    # The name of a customer in the byline of a rating of a seller, unless it is the placeholder
+    (
+        "customer name",
+        re.compile(
+            r"\b(?:By|Von)[ \xa0]+(?!Customer \d+[ \xa0])(\S.*?)[ \xa0]+(?:on|am)[ \xa0]+(?:\d|[A-Z][a-z]+ \d)"
+        ),
+    ),
     (
         "postcode and town",
         re.compile(
