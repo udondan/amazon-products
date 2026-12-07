@@ -2,8 +2,10 @@ import json
 import os
 import re
 import runpy
+import threading
 from importlib.metadata import version
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -12,6 +14,7 @@ from amazonauth.conf import AmazonAuthConfig
 from amazonauth.exception import AmazonAuthBrowserNotInstalledError, AmazonAuthError
 from click.testing import CliRunner
 from mcp import Client
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, ElicitRequestParams, ElicitResult, InputRequiredResult, TextContent
 
 from amazon_products import mcp_server, mcp_sign_in, pages
@@ -590,6 +593,23 @@ async def test_login_called_again(monkeypatch: pytest.MonkeyPatch) -> None:
     assert isinstance(error, AmazonAuthError)
     assert str(error) == "The sign-in was stopped: login was called again."
     assert tools.sign_ins.waiting == {}
+
+
+async def test_login_while_running() -> None:
+    """A new call of login fails while a sign-in still runs, e.g. in a browser window."""
+    tools = mcp_server._Tools(settings())
+    release = threading.Event()
+    running = mcp_sign_in.SignIn(lambda started: str(release.wait(5)), timeout=7)
+    tools.sign_ins.active = running
+    with pytest.raises(ToolError) as raised:
+        await tools.sign_ins.login(SimpleNamespace(request_state=None), 30)  # type: ignore[arg-type]
+    release.set()
+    assert str(raised.value) == (
+        "A sign-in is already running: finish it in the browser window or answer its question, or call login "
+        "again after 7 seconds, when it is stopped."
+    )
+    assert running.next() == "True"
+    assert tools.sign_ins.active is running
 
 
 def test_sign_in_timeout() -> None:

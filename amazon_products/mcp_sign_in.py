@@ -146,6 +146,8 @@ class SignIns:
         self.session = session
         #: The sign-ins that wait for an answer, by the request state of the call that asked.
         self.waiting: dict[str, SignIn] = {}
+        #: The last sign-in that was started, which may still run.
+        self.active: SignIn | None = None
 
     async def login(self, ctx: Context, timeout: int) -> str | InputRequiredResult:
         """Run the sign-in, and ask the user each question of amazon-auth through the client.
@@ -166,13 +168,25 @@ class SignIns:
     def _sign_in_of(self, ctx: Context, timeout: int) -> SignIn:
         """The sign-in the call answers a question of, with the answer passed on, or a new one."""
         if not ctx.request_state:
-            self._stop_all()
-            return SignIn(lambda sign_in: self._run(sign_in, timeout), timeout=timeout)
+            return self._start(timeout)
         sign_in = self.waiting.pop(ctx.request_state, None)
         if sign_in is None:
             raise ToolError("The sign-in is over, or was stopped. Call login again.")
         sign_in.answer(_answer_of((ctx.input_responses or {}).get(ANSWER), sign_in.question))
         return sign_in
+
+    def _start(self, timeout: int) -> SignIn:
+        """Start a sign-in. One that waits for the answer to a question in a later call is stopped, one that still
+        runs (a browser window is open, or a question is asked during a call) fails the call, so only one runs."""
+        active = self.active
+        if active is not None and active.running and active not in self.waiting.values():
+            raise ToolError(
+                "A sign-in is already running: finish it in the browser window or answer its question, or call "
+                f"login again after {active.timeout} seconds, when it is stopped."
+            )
+        self._stop_all()
+        self.active = SignIn(lambda sign_in: self._run(sign_in, timeout), timeout=timeout)
+        return self.active
 
     def _result(self, event: str | Exception) -> str:
         """The message of a sign-in that ended, or its error."""
