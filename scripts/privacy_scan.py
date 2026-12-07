@@ -48,6 +48,10 @@ CHECKS = [
         "phone number",
         re.compile(r"(?<![\w.,/-])(?:\+\d{1,3}[ \xa0]?|0)\d{2,5}[ \xa0/-]?\d{3,}(?:[ \xa0-]\d{2,})*(?![\w.,/-])"),
     ),
+    (
+        "North American phone number",
+        re.compile(r"(?<![\w.,/+-])(?:1[ .-])?(?:\(\d{3}\) ?|\d{3}[ .-])\d{3}[ .-]\d{4}(?![\w.,/-])"),
+    ),
     # Order numbers in their dashed formats and as 19 digits, split to keep each pattern simple
     (ORDER_NUMBER, re.compile(r"(?<![A-Z0-9-])(?:[A-Z0-9]{3}-\d{7}|\d{4}-\d{6})-\d{7}(?![A-Z0-9-])")),
     (ORDER_NUMBER, re.compile(r"(?<![A-Z0-9-])\d{19}(?![A-Z0-9-])")),

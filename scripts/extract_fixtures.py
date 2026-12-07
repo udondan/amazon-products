@@ -108,6 +108,7 @@ FEEDBACK_AUTHOR_RE = re.compile(r"^(\s*By\s+).+?(\s+on\s+)")
 SELLER_CONTACTS = [
     (dict(CHECKS)["e-mail address"], "seller@example.com"),
     (dict(CHECKS)["phone number"], "+00 000000000"),
+    (dict(CHECKS)["North American phone number"], "+00 000000000"),
 ]
 #: The pictures of reviewers
 REVIEWER_AVATARS = ".a-profile-avatar"
