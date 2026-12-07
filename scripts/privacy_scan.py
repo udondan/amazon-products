@@ -105,15 +105,40 @@ def _texts(html: str) -> Iterator[str]:
 def scan(html: str) -> list[Finding]:
     findings: dict[tuple[str, str], Finding] = {}
     for text in _texts(html):
-        for kind, regex in CHECKS:
-            for match in regex.finditer(text):
-                value = match.group(match.lastindex or 0)
-                before = text[max(0, match.start() - 40) : match.start()]
-                if _ignored(kind, value, match.group(0), before) or (kind, value) in findings:
-                    continue
-                context = before + text[match.start() : match.end() + 20].replace(value, "<X>")
-                findings[(kind, value)] = Finding(kind, mask(value), context)
+        matches = list(_matches(text))
+        spans = [match.span(match.lastindex or 0) for _, _, match in matches]
+        for kind, value, match in matches:
+            if (kind, value) not in findings:
+                findings[(kind, value)] = Finding(kind, mask(value), _context(text, match, spans))
     return list(findings.values())
+
+
+def _context(text: str, match: re.Match[str], spans: list[tuple[int, int]]) -> str:
+    """The text around ``match``, with every value found in the text masked, not only the one of the match."""
+    start, end = max(0, match.start() - 40), match.end() + 20
+    # Widen the context to whole values, so that none is cut and shown in part
+    for value_start, value_end in spans:
+        if value_start < start < value_end:
+            start = value_start
+        if value_start < end < value_end:
+            end = value_end
+    context = ""
+    position = start
+    for value_start, value_end in sorted({span for span in spans if start <= span[0] and span[1] <= end}):
+        if value_start >= position:
+            context += text[position:value_start] + "<X>"
+        position = max(position, value_end)
+    return context + text[position:end]
+
+
+def _matches(text: str) -> Iterator[tuple[str, str, re.Match[str]]]:
+    """The kind, the value and the match of the personal data in ``text``."""
+    for kind, regex in CHECKS:
+        for match in regex.finditer(text):
+            value = match.group(match.lastindex or 0)
+            before = text[max(0, match.start() - 40) : match.start()]
+            if not _ignored(kind, value, match.group(0), before):
+                yield kind, value, match
 
 
 #: Per kind of finding, the values that are no personal data, given the value, the whole match and the text before
