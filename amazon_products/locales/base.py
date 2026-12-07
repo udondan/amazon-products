@@ -1,9 +1,10 @@
+import datetime
 import logging
 import re
 from decimal import Decimal, InvalidOperation
 from typing import ClassVar
 
-from amazon_products.models import Condition, Money
+from amazon_products.models import BestSellersRank, Condition, Money
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +40,29 @@ class ProductsLocale:
     CONDITION_LABELS: ClassVar[dict[Condition, list[str]]]
     #: Text of the label of a crossed-out price that is not part of the label, e.g. the trailing colon.
     LIST_PRICE_LABEL_NOISE: ClassVar[str] = ":"
+
+    #: A row of the rating histogram, e.g. "90 percent of reviews have 5 stars". Groups: percent, stars.
+    HISTOGRAM_RE: ClassVar[re.Pattern[str]]
+    #: The link to the brand, e.g. "Visit the Anker Store". Group: brand.
+    BYLINE_RES: ClassVar[list[re.Pattern[str]]]
+    #: Names of the product detail that holds the brand.
+    BRAND_DETAILS: ClassVar[list[str]]
+    #: Names of product details that are read into fields of their own.
+    BEST_SELLERS_RANK_DETAIL: ClassVar[str]
+    DATE_FIRST_AVAILABLE_DETAIL: ClassVar[str]
+    CUSTOMER_REVIEWS_DETAIL: ClassVar[str]
+    #: A rank of the best sellers, e.g. "#2 in USB Cables". Groups: rank, category.
+    BEST_SELLERS_RANK_RE: ClassVar[re.Pattern[str]]
+    #: Labels of the seller in the buy box that say it ships the product too, lower case.
+    SHIPS_FROM_AND_SOLD_BY_LABELS: ClassVar[list[str]]
+    #: The date line of a review, e.g. "Reviewed in Germany on 3 December 2026". Groups: country, date.
+    REVIEW_DATE_RE: ClassVar[re.Pattern[str]]
+    #: Helpful votes of a review, e.g. "3 people found this helpful". Group: count, a number or :attr:`ONE`.
+    HELPFUL_RE: ClassVar[re.Pattern[str]]
+    ONE: ClassVar[str]
+    #: Date formats. Groups: day, month (a name of :attr:`MONTHS` or its first three letters), year.
+    DATE_RES: ClassVar[list[re.Pattern[str]]]
+    MONTHS: ClassVar[list[str]]
 
     #: Amount pattern without currency, e.g. "1,234.56". Groups: integer part, decimals (optional).
     AMOUNT_RE: ClassVar[re.Pattern[str]]
@@ -116,3 +140,63 @@ class ProductsLocale:
     def is_condition(self, label: str, condition: Condition) -> bool:
         label = normalize_space(label).lower()
         return any(label.startswith(text) for text in self.CONDITION_LABELS[condition])
+
+    def parse_histogram_row(self, text: str | None) -> tuple[int, int] | None:
+        """The stars and their share in percent of a row of the rating histogram."""
+        match = self.HISTOGRAM_RE.search(normalize_space(text)) if text else None
+        return (int(match.group("stars")), int(match.group("percent"))) if match else None
+
+    def brand_of_byline(self, text: str | None) -> str | None:
+        """The brand of the link to it, e.g. ``Anker`` of ``Visit the Anker Store``."""
+        if not text:
+            return None
+        text = normalize_space(text)
+        matches = (pattern.fullmatch(text) for pattern in self.BYLINE_RES)
+        return next((match.group("brand").strip() for match in matches if match), None)
+
+    def parse_best_sellers_rank(self, text: str | None) -> BestSellersRank | None:
+        match = self.BEST_SELLERS_RANK_RE.search(normalize_space(text)) if text else None
+        if not match:
+            return None
+        rank = self.parse_int(match.group("rank"))
+        return BestSellersRank(rank, match.group("category").strip()) if rank is not None else None
+
+    def is_ships_from_and_sold_by(self, label: str | None) -> bool:
+        return bool(label) and normalize_space(label or "").lower() in self.SHIPS_FROM_AND_SOLD_BY_LABELS
+
+    def parse_date(self, text: str | None) -> datetime.date | None:
+        """A date such as ``3 December 2026`` or ``Dec 3, 2026``."""
+        if not text:
+            return None
+        text = normalize_space(text)
+        for pattern in self.DATE_RES:
+            if (match := pattern.fullmatch(text)) and (month := self._month(match.group("month"))):
+                try:
+                    return datetime.date(int(match.group("year")), month, int(match.group("day")))
+                except ValueError:
+                    break
+        logger.warning(f"Date {text!r} was not recognized, so it was not parsed.")
+        return None
+
+    def _month(self, name: str) -> int | None:
+        name = name.lower()
+        months = [month.lower() for month in self.MONTHS]
+        if name in months:
+            return months.index(name) + 1
+        prefixes = [month[:3] for month in months]
+        return prefixes.index(name[:3]) + 1 if len(name) >= 3 and name[:3] in prefixes else None
+
+    def parse_review_date(self, text: str | None) -> tuple[str | None, datetime.date | None]:
+        """The country and date of a review, e.g. of ``Reviewed in Germany on 3 December 2026``."""
+        match = self.REVIEW_DATE_RE.fullmatch(normalize_space(text)) if text else None
+        if not match:
+            return None, None
+        return match.group("country"), self.parse_date(match.group("date"))
+
+    def parse_helpful_count(self, text: str | None) -> int:
+        """The helpful votes of a review, 0 if it states none."""
+        match = self.HELPFUL_RE.search(normalize_space(text)) if text else None
+        if not match:
+            return 0
+        count = match.group("count")
+        return 1 if count.lower() == self.ONE else self.parse_int(count) or 0

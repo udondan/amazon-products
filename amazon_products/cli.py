@@ -17,6 +17,7 @@ from amazonauth.session import AmazonSession
 from amazon_products.client import ProductsClient
 from amazon_products.exceptions import BotChallengeError, ProductsError, SessionExpiredError
 from amazon_products.models import Condition, SearchQuery, Sort
+from amazon_products.product_text import format_product
 from amazon_products.serialize import to_json
 from amazon_products.text import format_filters, format_search_result
 
@@ -212,3 +213,13 @@ def filters(ctx: click.Context, /, as_json: bool, **query: Any) -> None:
     """List the filters of the results page of KEYWORDS, with their values for --refine, and the departments."""
     result = _client(ctx).filters(_query(query))
     click.echo(to_json(result) if as_json else format_filters(result))
+
+
+@cli.command()
+@click.argument("asin_or_url", metavar="ASIN_OR_URL")
+@click.option("--json", "as_json", is_flag=True, default=False, help="Print JSON.")
+@click.pass_context
+def product(ctx: click.Context, asin_or_url: str, as_json: bool) -> None:
+    """Show the details of a product, by its ASIN or the URL of its page."""
+    result = _client(ctx).product(asin_or_url)
+    click.echo(to_json(result) if as_json else format_product(result))

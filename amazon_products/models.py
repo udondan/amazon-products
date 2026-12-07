@@ -1,5 +1,6 @@
 """The data read from Amazon's pages. All models are plain dataclasses, see :mod:`amazon_products.serialize`."""
 
+import datetime
 from dataclasses import dataclass, field
 from decimal import Decimal
 from enum import Enum
@@ -178,3 +179,128 @@ class SearchFilters:
     groups: list[FilterGroup]
     categories: list[Category]
     sorts: list[str]
+
+
+@dataclass
+class Breadcrumb:
+    """A category of a product's path in the catalog, e.g. ``USB Cables``."""
+
+    name: str
+    #: Browse node ID, for :attr:`SearchQuery.node`.
+    node: str | None = None
+
+
+@dataclass
+class BestSellersRank:
+    """The rank of a product in a category of the best sellers, e.g. 7 in ``Computer & Accessories``."""
+
+    rank: int
+    category: str
+
+
+@dataclass
+class VariationOption:
+    """An option of a variation, e.g. the size ``1,8m``, and the product of that option."""
+
+    asin: str
+    label: str
+    #: The product shown is this option.
+    selected: bool = False
+    #: Amazon offers the option.
+    available: bool = True
+
+
+@dataclass
+class Variation:
+    """A dimension in which a product varies, e.g. its size or colour."""
+
+    #: Amazon's key of the dimension, e.g. ``size_name``.
+    key: str
+    #: The name of the dimension as the page shows it, e.g. ``Size Name``.
+    name: str
+    #: The option of the product shown, e.g. ``1,8m``.
+    selected: str | None = None
+    options: list[VariationOption] = field(default_factory=list)
+
+
+@dataclass
+class ProductReview:
+    """A customer review shown on a product page."""
+
+    id: str
+    #: Stars, 1 to 5.
+    rating: int | None = None
+    title: str | None = None
+    #: The name the author shows publicly.
+    author: str | None = None
+    date: datetime.date | None = None
+    #: The country the review was written in, e.g. ``Germany``.
+    country: str | None = None
+    #: The variant reviewed, e.g. ``Colour Name: White Size Name: 0,9 m``.
+    variant: str | None = None
+    verified_purchase: bool = False
+    text: str | None = None
+    helpful_count: int = 0
+
+
+@dataclass
+class Product:
+    """The details of a product page (``/dp/ASIN``)."""
+
+    asin: str
+    url: str
+    title: str
+    brand: str | None = None
+    #: The brand's store on Amazon.
+    store_url: str | None = None
+    breadcrumbs: list[Breadcrumb] = field(default_factory=list)
+    price: Money | None = None
+    #: The crossed-out price, see :attr:`list_price_label`.
+    list_price: Money | None = None
+    #: What the crossed-out price is, as the page labels it, e.g. ``RRP`` or ``List Price``.
+    list_price_label: str | None = None
+    #: The saving against the list price in percent, e.g. 15.
+    savings_percent: int | None = None
+    unit_price: Money | None = None
+    #: The unit of :attr:`unit_price`, e.g. ``count`` or ``kg``.
+    unit: str | None = None
+    #: E.g. ``Apply 20% voucher``.
+    coupon: str | None = None
+    #: E.g. ``Limited time deal``.
+    deal: str | None = None
+    #: Further savings, e.g. ``Buy 4, save 5%``.
+    promotions: list[str] = field(default_factory=list)
+    #: E.g. ``In stock``.
+    availability: str | None = None
+    #: The delivery promise, e.g. ``FREE delivery Today 11:00 - 15:00``.
+    delivery: str | None = None
+    #: The fastest delivery, if one is offered, e.g. ``Or fastest delivery Monday, December 14``.
+    fastest_delivery: str | None = None
+    #: The seller of the offer in the buy box.
+    sold_by: str | None = None
+    #: The ID of :attr:`sold_by`, for :attr:`SearchQuery.sellers`. ``None`` if the page links no seller profile.
+    seller_id: str | None = None
+    ships_from: str | None = None
+    #: Other offers, e.g. ``New (4) from €12.99``.
+    other_offers: str | None = None
+    #: Average rating in stars, 1 to 5.
+    rating: Decimal | None = None
+    rating_count: int | None = None
+    #: The share of the ratings in percent by stars, e.g. ``{5: 90, 4: 7, 3: 2, 2: 0, 1: 1}``.
+    rating_histogram: dict[int, int] = field(default_factory=dict)
+    #: E.g. ``5K+ bought in past month``.
+    bought_past_month: str | None = None
+    #: Labels such as ``Amazon's Choice``.
+    badges: list[str] = field(default_factory=list)
+    #: The bullet points "About this item".
+    features: list[str] = field(default_factory=list)
+    description: str | None = None
+    #: Technical details and product information as the page lists them, e.g. ``{"Item Weight": "50 g"}``.
+    details: dict[str, str] = field(default_factory=dict)
+    best_sellers_rank: list[BestSellersRank] = field(default_factory=list)
+    date_first_available: datetime.date | None = None
+    variations: list[Variation] = field(default_factory=list)
+    #: The product images in full size, the main image first.
+    images: list[str] = field(default_factory=list)
+    #: The reviews shown on the product page.
+    reviews: list[ProductReview] = field(default_factory=list)
