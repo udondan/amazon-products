@@ -2,6 +2,7 @@
 and the reviewers of any page, see ``extract_fixtures.py``."""
 
 import json
+import re
 
 from bs4 import BeautifulSoup, Tag
 from fixture_clean import HTML_PARSER, clean
@@ -17,6 +18,8 @@ REVIEWS_PARTS = [
     "#histogramTable",
     selectors.REVIEWS_COUNT,
 ]
+#: A label with the name of a reviewer, e.g. "Report review by <name>". Group: the text before the name.
+REVIEW_BY = re.compile(r"(\breview by ).+", re.IGNORECASE)
 #: The placeholder of the token the next pages of reviews are requested with
 CSRF_PLACEHOLDER = "csrf-token"
 #: The placeholder of the position of the next page of reviews, e.g. ``page-2-token``
@@ -96,7 +99,29 @@ def anonymize_reviewers(body: Tag) -> None:
     for tag in body.select(REVIEWER_AVATARS):
         tag.decompose()
     for number, review in enumerate(body.select(selectors.PRODUCT_REVIEW), 1):
+        placeholder = f"Reviewer {number}"
+        names = {name.get_text(strip=True) for name in review.select(selectors.PRODUCT_REVIEW_AUTHOR)} - {""}
         for name in review.select(selectors.PRODUCT_REVIEW_AUTHOR):
-            name.string = f"Reviewer {number}"
+            name.string = placeholder
+        # The name is in other places too, e.g. in the label "Report review by <name>" of the report link
+        _replace_names(review, names, placeholder)
         for link in review.select("a[href*='/profile/'], a[href*='amzn1.account']"):
             del link["href"]
+
+
+def _replace_names(review: Tag, names: set[str], placeholder: str) -> None:
+    """Replace ``names`` by ``placeholder`` in all texts and attribute values of ``review``, and the name in every
+    label "... review by <name>", which is also there when the author was already replaced."""
+
+    def replace(value: str) -> str:
+        for name in names:
+            value = value.replace(name, placeholder)
+        return value
+
+    for tag in [review, *review.find_all(True)]:
+        for key, value in tag.attrs.items():
+            if isinstance(value, str):
+                tag[key] = REVIEW_BY.sub(rf"\g<1>{placeholder}", replace(value))
+    for string in review.find_all(string=True):
+        if (replaced := replace(string)) != string:
+            string.replace_with(replaced)

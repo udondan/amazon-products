@@ -13,6 +13,9 @@ from amazon_products.models import ProductReview, ReviewsPage, ReviewsPaging
 from amazon_products.parse import selectors
 from amazon_products.parse.util import attr_of, check_page, full_size_images, spoken_text_of, text_of
 
+#: The parser of the HTML in a stream of updates
+HTML_PARSER = "html.parser"
+
 logger = logging.getLogger(__name__)
 
 #: The separator of the updates of a later page of reviews, each a JSON array such as ``["append", target, html]``.
@@ -105,11 +108,11 @@ def parse_reviews_stream(text: str, url: str, locale: ProductsLocale) -> Reviews
     for command in _commands(text, url):
         action, target, html = command
         if action == "append" and target == selectors.REVIEWS_STREAM_LIST:
-            page.reviews.extend(parse_reviews(BeautifulSoup(html, "html.parser"), locale))
+            page.reviews.extend(parse_reviews(BeautifulSoup(html, HTML_PARSER), locale))
             appended = True
         elif target == selectors.REVIEWS_STREAM_PAGING:
             # The bar is emptied first, then filled with the button to the page after this one, if there is one
-            page.paging = _paging(BeautifulSoup(html, "html.parser"), url)
+            page.paging = _paging(BeautifulSoup(html, HTML_PARSER), url)
     if not appended:
         raise PageStructureError("The page has no reviews to append", url, selectors.REVIEWS_STREAM_LIST)
     return page
@@ -124,6 +127,8 @@ def _commands(text: str, url: str) -> list[tuple[str, str, str]]:
         try:
             command = json.loads(chunk)
         except ValueError as e:
+            # Amazon answers with a page instead, e.g. with a captcha or to sign in
+            check_page(BeautifulSoup(text, HTML_PARSER), url)
             raise PageStructureError("The page is no stream of updates", url) from e
         if isinstance(command, list) and len(command) >= 3 and all(isinstance(part, str) for part in command[:3]):
             commands.append((command[0], command[1], command[2]))

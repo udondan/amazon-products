@@ -7,7 +7,7 @@ import pytest
 import responses
 
 from amazon_products.client import ProductsClient
-from amazon_products.exceptions import FilterError, NotFoundError, ProductsError, SessionExpiredError
+from amazon_products.exceptions import CaptchaError, FilterError, NotFoundError, ProductsError, SessionExpiredError
 from amazon_products.models import (
     Category,
     OfferFilter,
@@ -17,6 +17,7 @@ from amazon_products.models import (
     SearchQuery,
 )
 from tests.conftest import (
+    CAPTCHA_PAGE,
     COM_BASE_URL,
     COM_OFFERS,
     COM_OFFERS_ASIN,
@@ -476,6 +477,15 @@ def test_reviews_later_page_fails(client: ProductsClient, mock: responses.Reques
     # The second page is tried twice, then the reviews end
     assert (len(mock.calls), reviews.pages, len(reviews.reviews)) == (3, 1, 10)
     assert [error.message for error in reviews.parse_errors] == ["The page is no stream of updates"]
+
+
+def test_reviews_later_page_captcha(client: ProductsClient, mock: responses.RequestsMock) -> None:
+    html_response(mock, DE_REVIEWS_URL, DE_REVIEWS)
+    mock.post(DE_REVIEWS_AJAX_URL, body=CAPTCHA_PAGE, content_type=TEXT_HTML_UTF8)
+    with pytest.raises(CaptchaError):
+        client.reviews(DE_PRODUCT_ASIN, pages=3)
+    # A captcha is not retried
+    assert len(mock.calls) == 2
 
 
 def test_reviews_later_page_missing(client: ProductsClient, mock: responses.RequestsMock) -> None:

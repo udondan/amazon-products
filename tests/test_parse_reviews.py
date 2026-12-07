@@ -5,11 +5,12 @@ from decimal import Decimal
 import pytest
 from bs4 import BeautifulSoup
 
-from amazon_products.exceptions import PageStructureError, SessionExpiredError
+from amazon_products.exceptions import CaptchaError, PageStructureError, SessionExpiredError
 from amazon_products.locales.base import ProductsLocale
 from amazon_products.models import ReviewsPaging
 from amazon_products.parse.reviews import parse_reviews_page, parse_reviews_stream
 from tests.conftest import (
+    CAPTCHA_PAGE,
     DE_REVIEWS,
     DE_REVIEWS_FILTERED,
     DE_REVIEWS_NONE,
@@ -132,6 +133,18 @@ def test_reviews_stream_last_page(de: ProductsLocale) -> None:
 def test_reviews_stream_not_json(de: ProductsLocale) -> None:
     with pytest.raises(PageStructureError, match="no stream of updates"):
         parse_reviews_stream("<html>Not a stream</html>", URL, de)
+
+
+@pytest.mark.parametrize(
+    ("html", "error"),
+    [
+        (CAPTCHA_PAGE, CaptchaError),
+        ("<form name='signIn'><input type='email' name='email'></form>", SessionExpiredError),
+    ],
+)
+def test_reviews_stream_error_page(de: ProductsLocale, html: str, error: type[Exception]) -> None:
+    with pytest.raises(error):
+        parse_reviews_stream(html, URL, de)
 
 
 def test_reviews_stream_without_reviews(de: ProductsLocale) -> None:

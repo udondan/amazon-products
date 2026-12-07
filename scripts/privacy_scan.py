@@ -2,9 +2,10 @@
 """Scan pages for text that looks like personal data.
 
 The fixture scripts only keep what they recognize, so this scan looks for what it may have missed: e-mail addresses,
-phone numbers, order and session numbers, customer IDs, names after "Hello" or "Deliver to", postcodes next to a town,
-product names in links, per-session values (e.g. ``anti-csrftoken-a2z``, ``sbo``, ``pd_rd_w``) in a query, in JSON and
-in class names, and promotion IDs. It cannot be complete and reports false positives, so it only warns. Always check
+phone numbers, order and session numbers, customer IDs, names after "Hello", "Deliver to" or "review by", postcodes
+next to a town, product names in links, per-session values (e.g. ``anti-csrftoken-a2z``, ``sbo``, ``pd_rd_w``) in a
+query, in JSON and in class names, and promotion IDs. Streams of updates of a page (JSON arrays separated by ``&&&``)
+are scanned as the HTML they hold. It cannot be complete and reports false positives, so it only warns. Always check
 the pages yourself as well.
 
 Findings are printed masked, never in full, so the output can be shared.
@@ -15,6 +16,7 @@ Usage:
 """
 
 import argparse
+import json
 import re
 import sys
 from collections.abc import Callable, Iterator
@@ -63,6 +65,8 @@ CHECKS = [
             r"([A-ZÄÖÜ][\w.'-]+(?:[ \xa0][A-ZÄÖÜ][\w.'-]+)*)"
         ),
     ),
+    # The name of a reviewer in a label such as "Report review by <name>", unless it is the placeholder
+    ("reviewer name", re.compile(r"\breview by[ \xa0]+(?!Reviewer \d+$)(\S.*)", re.IGNORECASE)),
     (
         "postcode and town",
         re.compile(
@@ -107,9 +111,19 @@ def _texts(html: str) -> Iterator[str]:
             yield " ".join(value) if isinstance(value, list) else str(value)
 
 
+def _unstream(text: str) -> str:
+    """The HTML of a stream of updates of a page (JSON arrays separated by ``&&&``), or ``text`` if it is none."""
+    chunks = [chunk.strip() for chunk in text.split("&&&") if chunk.strip()]
+    try:
+        commands = [json.loads(chunk) for chunk in chunks]
+    except ValueError:
+        return text
+    return "\n".join(str(part) for command in commands if isinstance(command, list) for part in command)
+
+
 def scan(html: str) -> list[Finding]:
     findings: dict[tuple[str, str], Finding] = {}
-    for text in _texts(html):
+    for text in _texts(_unstream(html)):
         matches = list(_matches(text))
         spans = [match.span(match.lastindex or 0) for _, _, match in matches]
         for kind, value, match in matches:
