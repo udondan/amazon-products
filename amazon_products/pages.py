@@ -87,8 +87,8 @@ class PageLoader:
         self.retry_delay = retry_delay
         self.failed_dir = failed_dir or default_failed_dir()
         self.base_url: str = session.config.constants.BASE_URL.rstrip("/")
-        #: When the last request was sent, to keep :attr:`delay` to the next one.
-        self._last_request: float | None = None
+        #: When the last request was sent (``time.monotonic``), to keep :attr:`delay` to the next one.
+        self.last_request: float | None = None
 
     def load_page(
         self, url: str, name: str, parse: Callable[[BeautifulSoup, str], T]
@@ -171,7 +171,7 @@ class PageLoader:
         try:
             response = self._follow(url)
         finally:
-            self._last_request = time.monotonic()
+            self.last_request = time.monotonic()
         return self._text(response, url)
 
     def post(self, url: str, form: dict[str, str], headers: dict[str, str]) -> str:
@@ -197,7 +197,7 @@ class PageLoader:
         try:
             response = self.session.post(url, data=form, headers=headers, allow_redirects=False).response
         finally:
-            self._last_request = time.monotonic()
+            self.last_request = time.monotonic()
         if response.is_redirect:
             location = urljoin(url, response.headers["Location"])
             if self._is_sign_in(location):
@@ -228,11 +228,11 @@ class PageLoader:
         return url.startswith(sign_in_url) or urlparse(url).path.startswith(urlparse(sign_in_url).path)
 
     def _wait(self) -> None:
-        if self._last_request is None or self.delay <= 0:
+        if self.last_request is None or self.delay <= 0:
             return
         # A jitter, so the requests are not evenly spaced. Not used for security.
         delay = self.delay * (1 + random.random() / 2)  # nosec B311
-        remaining = delay - (time.monotonic() - self._last_request)
+        remaining = delay - (time.monotonic() - self.last_request)
         if remaining > 0:
             time.sleep(remaining)
 

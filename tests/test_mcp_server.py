@@ -14,7 +14,7 @@ from click.testing import CliRunner
 from mcp import Client
 from mcp.types import CallToolResult, ElicitRequestParams, ElicitResult, InputRequiredResult, TextContent
 
-from amazon_products import mcp_server, mcp_sign_in
+from amazon_products import mcp_server, mcp_sign_in, pages
 from amazon_products.cli import cli
 from amazon_products.mcp_server import Settings, create_server
 from amazon_products.mcp_sign_in import StderrIO, browser_available
@@ -210,6 +210,21 @@ async def test_product(mock: responses.RequestsMock) -> None:
     html_response(mock, f"{DE_BASE_URL}/dp/{DE_PRODUCT_ASIN}", DE_PRODUCT)
     assert json.loads(await ok("product", asin_or_url=DE_PRODUCT_ASIN))["asin"] == DE_PRODUCT_ASIN
     assert DE_PRODUCT_ASIN in await ok("product", asin_or_url=DE_PRODUCT_ASIN, response_format="text")
+
+
+async def test_delay_between_calls(mock: responses.RequestsMock, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The delay holds from the last request of a call to the first of the next one."""
+    slept: list[float] = []
+    monkeypatch.setattr(pages.time, "sleep", slept.append)
+    html_response(mock, f"{DE_BASE_URL}/dp/{DE_PRODUCT_ASIN}", DE_PRODUCT)
+    html_response(mock, f"{DE_BASE_URL}/dp/{DE_PRODUCT_ASIN}", DE_PRODUCT)
+    server_settings = Settings(config_data={"domain": "amazon.de"}, delay=60)
+    async with Client(create_server(server_settings)) as client:
+        for _ in range(2):
+            result = await client.call_tool("product", {"asin_or_url": DE_PRODUCT_ASIN})
+            assert not result.is_error
+    (wait,) = slept
+    assert 50 < wait <= 90
 
 
 async def test_product_native(mock: responses.RequestsMock) -> None:

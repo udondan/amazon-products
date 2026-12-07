@@ -215,6 +215,8 @@ class _Tools:
         self.settings = settings
         self.lock = anyio.Lock()
         self.sign_ins = SignIns(settings.domain, lambda io: self.session(io, english=True))
+        #: When the last request to Amazon was sent, so the delay also holds from one call to the next.
+        self.last_request: float | None = None
 
     def session(self, io: IODefault, *, english: bool = False) -> AmazonSession:
         """A session of the saved sign-in. The pages are in the language of the settings, unless ``english``."""
@@ -223,9 +225,19 @@ class _Tools:
             data = data | {"constants_class": NATIVE_LANGUAGE_CONSTANTS}
         return AmazonSession(debug=self.settings.debug, io=io, config=AmazonAuthConfig(data=data))
 
-    def client(self) -> ProductsClient:
-        """A client of a new session, so a sign-in since the last call is used."""
-        return ProductsClient(self.session(StderrIO(self.settings.domain)), delay=self.settings.delay)
+    async def read(self, read: Callable[[ProductsClient], T]) -> T:
+        """Read with a client of a new session, so a sign-in since the last call is used. Its first request waits
+        for the delay after the last request of the call before."""
+
+        def run() -> T:
+            client = ProductsClient(self.session(StderrIO(self.settings.domain)), delay=self.settings.delay)
+            client.loader.last_request = self.last_request
+            try:
+                return read(client)
+            finally:
+                self.last_request = client.loader.last_request
+
+        return await self.call(run)
 
     async def call(self, call: Callable[[], T]) -> T:
         """Run a call of the synchronous client in a worker thread, one at a time, its errors as tool errors."""
@@ -246,8 +258,8 @@ class _Tools:
         reviews with the ASIN of a result. A filter that does not exist fails the call. If a later page cannot be
         read, the result is incomplete, and parse_errors names the page.
         """
-        result = await self.call(
-            lambda: self.client().search(
+        result = await self.read(
+            lambda client: client.search(
                 build_query(options),
                 pages=options["pages"],
                 max_results=options["max_results"],
@@ -264,7 +276,7 @@ class _Tools:
         refinements ('KEY:VALUE') and the aliases of the departments for its category. Takes the same options as
         search, so the filters of a narrowed search can be listed too. A filter that does not exist fails the call.
         """
-        result = await self.call(lambda: self.client().filters(build_query(options)))
+        result = await self.read(lambda client: client.filters(build_query(options)))
         return _render(result, options["response_format"], format_filters)
 
     async def product(self, asin_or_url: AsinOrUrl, response_format: ResponseFormat = "json") -> str:
@@ -274,7 +286,7 @@ class _Tools:
         Use offers for the offers of all sellers, and reviews for more reviews. A product that does not exist fails
         the call.
         """
-        result = await self.call(lambda: self.client().product(asin_or_url))
+        result = await self.read(lambda client: client.product(asin_or_url))
         return _render(result, response_format, format_product)
 
     async def offers(
@@ -296,7 +308,7 @@ class _Tools:
         and parse_errors names the page.
         """
         chosen = offer_filters(conditions or (), prime, free_shipping)
-        result = await self.call(lambda: self.client().offers(asin_or_url, filters=chosen, pages=pages))
+        result = await self.read(lambda client: client.offers(asin_or_url, filters=chosen, pages=pages))
         return _render(result, response_format, format_offers, result.parse_errors)
 
     async def seller(
@@ -310,7 +322,7 @@ class _Tools:
 
         The seller ID is in the offers of a product. A seller that does not exist fails the call.
         """
-        result = await self.call(lambda: self.client().seller(id_or_url))
+        result = await self.read(lambda client: client.seller(id_or_url))
         return _render(result, response_format, format_seller)
 
     @_options(*REVIEWS_OPTIONS)
@@ -322,8 +334,8 @@ class _Tools:
         is incomplete, and parse_errors names the page.
         """
         chosen = review_filters(options | {"keywords": options["search"]})
-        result = await self.call(
-            lambda: self.client().reviews(options["asin_or_url"], filters=chosen, pages=options["pages"])
+        result = await self.read(
+            lambda client: client.reviews(options["asin_or_url"], filters=chosen, pages=options["pages"])
         )
         return _render(result, options["response_format"], format_reviews, result.parse_errors)
 
