@@ -178,7 +178,8 @@ class ProductsClient:
             result.pages += 1
             result.offers.extend(offer for offer in page.offers if not (filters and offer.featured))
             listed = sum(1 for offer in result.offers if not offer.featured)
-            if result.pages >= pages or not page.offers or listed >= (result.total_offers or 0):
+            complete = result.total_offers is not None and listed >= result.total_offers
+            if result.pages >= pages or not page.offers or complete:
                 break
             number = result.pages + 1
             page, page_errors = self._load_later_offers_page(self._offers_url(asin, filters, number), number)

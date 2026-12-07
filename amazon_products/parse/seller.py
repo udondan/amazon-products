@@ -1,5 +1,6 @@
 """The profile of a seller (``/sp?seller=ID``)."""
 
+import copy
 import re
 
 from bs4 import BeautifulSoup, Tag
@@ -61,6 +62,7 @@ def _read_business(seller: Seller, soup: BeautifulSoup) -> None:
             if line := text_of(row):
                 seller.business_address.append(line)
             continue
+        row = copy.copy(row)  # the name is taken out of the row, which must not change the caller's page
         name_tag = row.select_one(selectors.SELLER_DETAIL_NAME)
         name = text_of(name_tag)
         if name_tag is None or name is None:

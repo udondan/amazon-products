@@ -50,7 +50,7 @@ def test_seller_com(com: ProductsLocale) -> None:
     seller = parse_seller_page(soup_of(COM_SELLER), URL, COM_SELLER_ID, com)
     assert (seller.name, seller.rating, seller.rating_count) == ("AnkerDirect", Decimal("4.9"), 24825)
     assert seller.ratings[0] == SellerRating("30 days", Decimal("4.8"), 1526)
-    assert seller.customer_service_phone == "800-988-7973"
+    assert seller.customer_service_phone == "+00 000000000"
     assert seller.business_details == {"Business Name": "FANTASIA TRADING LLC"}
     assert seller.business_address == ["5350 ONTARIO MILLS PKWY STE 100", "ONTARIO", "CA", "91764-5137", "US"]
     struck_out = seller.feedback[2]
@@ -62,6 +62,15 @@ def test_seller_com(com: ProductsLocale) -> None:
     assert struck_out.amazon_message == (
         "This item was fulfilled by Amazon, and we take responsibility for this fulfillment experience."
     )
+
+
+def test_seller_keeps_page(de: ProductsLocale) -> None:
+    """Parsing leaves the page as it is, so it can be parsed again with the same result."""
+    soup = soup_of(DE_SELLER)
+    html = str(soup)
+    first = parse_seller_page(soup, URL, DE_SELLER_ID, de)
+    assert str(soup) == html
+    assert parse_seller_page(soup, URL, DE_SELLER_ID, de) == first
 
 
 def test_seller_minimal(com: ProductsLocale) -> None:

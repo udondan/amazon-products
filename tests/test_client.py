@@ -264,6 +264,15 @@ def test_offers(client: ProductsClient, mock: responses.RequestsMock) -> None:
     assert offers.offers[0].featured
 
 
+def test_offers_unknown_total(client: ProductsClient, mock: responses.RequestsMock) -> None:
+    """Without a stated total, the pages are loaded up to the limit."""
+    html = read_fixture(DE_OFFERS).replace('<input id="aod-total-offer-count" type="hidden" value="3">', "")
+    mock.add(responses.GET, offers_url(), body=html, content_type=TEXT_HTML_UTF8)
+    offers = client.offers(DE_PRODUCT_ASIN, pages=2)
+    assert [params(url)["pageno"] for url in request_urls(mock)] == [["1"], ["2"]]
+    assert (offers.pages, offers.total_offers, len(offers.offers)) == (2, None, 8)
+
+
 def test_offers_pages(tmp_path: Path, mock: responses.RequestsMock) -> None:
     client = ProductsClient(make_session(tmp_path, "amazon.com", logged_in=False), delay=0)
     url = offers_url(COM_BASE_URL, COM_OFFERS_ASIN)
