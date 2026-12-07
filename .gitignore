@@ -1,0 +1,20 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# Pages written with --debug (real, unanonymized pages)
+output/
+
+.claude/worktrees/
+
+# Cache of the link check
+.lycheecache
