@@ -7,7 +7,9 @@
 </picture>
 
 [![PyPI](https://img.shields.io/pypi/v/amazon-products)](https://pypi.org/project/amazon-products/)
+[![Docker](https://img.shields.io/docker/v/udondan/amazon-products?sort=semver&label=docker)](https://hub.docker.com/r/udondan/amazon-products)
 [![Python](https://img.shields.io/pypi/pyversions/amazon-products)](https://pypi.org/project/amazon-products/)
+[![udondan/amazon-products MCP server](https://glama.ai/mcp/servers/udondan/amazon-products/badges/score.svg)](https://glama.ai/mcp/servers/udondan/amazon-products)
 [![Test](https://github.com/udondan/amazon-products/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/udondan/amazon-products/actions/workflows/test.yml)
 [![codecov](https://codecov.io/gh/udondan/amazon-products/graph/badge.svg)](https://codecov.io/gh/udondan/amazon-products)
 [![Maintainability](https://qlty.sh/gh/udondan/projects/amazon-products/maintainability.svg)](https://qlty.sh/gh/udondan/projects/amazon-products)
@@ -16,8 +18,11 @@
 > [!NOTE]
 > Unofficial community project. Not affiliated with, endorsed or authorized by Amazon.
 
-Search Amazon from the command line or from Python, with the filters of the results page, and read the details of
-products, their reviews, all their offers and the profiles of sellers, as text or JSON. Read-only.
+Search Amazon from the command line, from Python or from an AI assistant through its [MCP server](#mcp-server), with
+the filters of the results page, and read the details of products, their reviews, all their offers and the profiles of
+sellers, as text or JSON. Read-only.
+
+<!-- mcp-name: io.github.udondan/amazon-products -->
 
 Built on [amazon-auth](https://github.com/alexdlaird/amazon-auth), which handles login and the session. Pages are
 requested in English by default, or with `--language native` in the site's own language (so far German on amazon.de).
@@ -49,6 +54,24 @@ Or from a checkout, prefixing the commands below with `uv run`:
 
 ```sh
 uv sync
+```
+
+### Docker
+
+The image [udondan/amazon-products](https://hub.docker.com/r/udondan/amazon-products) runs the CLI and, without
+arguments, the [MCP server](#mcp-server). It keeps the session and the cache in `/data`. Mount a volume there so they
+survive between runs, and sign in once (`-it` for the questions of `login`):
+
+```sh
+docker run --rm -it -v amazon-products:/data udondan/amazon-products --domain amazon.de login
+```
+
+With the same volume, an alias makes the image behave like an installed `amazon-products`:
+
+```sh
+alias amazon-products='docker run --rm -i -v amazon-products:/data udondan/amazon-products'
+
+amazon-products --domain amazon.de search "usb c kabel"
 ```
 
 ## Usage
@@ -299,6 +322,10 @@ Feedback: 5★
 | `--delay SECONDS` | The time between two requests, default 1.5. Up to half of it is added at random |
 | `--debug` | Log the requests to stderr and write every loaded page to the output directory |
 | `--output-dir` | The directory of `--debug`, default `./output` |
+| `--version` | Print the version |
+
+`--domain` can also be set with `AMAZON_DOMAIN`, `--language` with `AMAZON_PRODUCTS_LANGUAGE` and `--delay` with
+`AMAZON_PRODUCTS_DELAY`.
 
 ### Errors
 
@@ -560,6 +587,166 @@ to sign in.
 - `feedback` is the latest feedback the page shows. `amazon_message` is Amazon's note on it, e.g. that Amazon takes
   responsibility for an order it fulfilled, and `response` the seller's answer.
 
+## MCP server
+
+`amazon-products mcp` runs an [MCP](https://modelcontextprotocol.io) server over stdio, which offers the commands of
+the CLI as tools to AI assistants:
+
+```sh
+uvx amazon-products mcp
+uvx amazon-products --domain amazon.de --language native mcp
+```
+
+`uvx` fetches the package from PyPI and runs it, nothing needs to be installed first. The server is listed in the
+[MCP Registry](https://registry.modelcontextprotocol.io) as `io.github.udondan/amazon-products`.
+
+The [global options](#global-options) go before `mcp` and hold for every tool, so a server serves one site in one
+language. Instead of the options, the server reads these variables:
+
+| Variable | Default | |
+| --- | --- | --- |
+| `AMAZON_DOMAIN` | `amazon.com` | The Amazon site, e.g. `amazon.de` |
+| `AMAZON_PRODUCTS_LANGUAGE` | `english` | `english` or `native`, see [Sites](#sites) |
+| `AMAZON_PRODUCTS_DELAY` | `1.5` | The seconds between two requests |
+| `AMAZON_USERNAME`, `AMAZON_PASSWORD` | | For the `login` tool without a browser, see [Signing in through MCP](#signing-in-through-mcp) |
+| `AMAZON_OTP_SECRET_KEY` | | The secret key of the authenticator app, so `login` needs no one-time password |
+
+The server uses the session of the CLI: sign in once with `amazon-products --domain amazon.de login`, and the server is
+signed in too.
+
+### Client configuration
+
+For Claude Desktop, add the server to `claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "amazon-products": {
+      "command": "uvx",
+      "args": ["amazon-products", "mcp"],
+      "env": {
+        "AMAZON_DOMAIN": "amazon.de"
+      }
+    }
+  }
+}
+```
+
+With Docker instead of `uvx`, the volume holds the session that `login` saved (see [Docker](#docker)):
+
+```json
+{
+  "mcpServers": {
+    "amazon-products": {
+      "command": "docker",
+      "args": ["run", "--rm", "-i", "-e", "AMAZON_DOMAIN", "-v", "amazon-products:/data", "udondan/amazon-products"],
+      "env": {
+        "AMAZON_DOMAIN": "amazon.de"
+      }
+    }
+  }
+}
+```
+
+For Claude Code:
+
+```sh
+claude mcp add amazon-products -e AMAZON_DOMAIN=amazon.de -- uvx amazon-products mcp
+```
+
+### Docker MCP Toolkit
+
+With the [Docker MCP Toolkit](https://docs.docker.com/ai/mcp-catalog-and-toolkit/toolkit/) in Docker Desktop, the
+server runs as a container behind the MCP gateway, which starts it on demand. The session is kept in the volume
+`amazon-products`.
+
+1. Download the server definition
+   [`docker-mcp.yml`](https://github.com/udondan/amazon-products/blob/main/docker-mcp.yml) and add it to a profile.
+   The Toolkit only reads such files from its catalogs directory:
+
+   ```sh
+   mkdir -p ~/.docker/mcp/catalogs
+   curl -fsSL https://raw.githubusercontent.com/udondan/amazon-products/main/docker-mcp.yml -o ~/.docker/mcp/catalogs/amazon-products.yml
+   # New profile:
+   docker mcp profile create --name amazon-products --id amazon-products --server "file://$HOME/.docker/mcp/catalogs/amazon-products.yml"
+   # Or add it to an existing profile:
+   docker mcp profile server add default --server "file://$HOME/.docker/mcp/catalogs/amazon-products.yml"
+   ```
+
+2. Optionally set the site and the language. Without them, `amazon.com` and `english` apply:
+
+   ```sh
+   docker mcp profile config amazon-products --set amazon-products.domain=amazon.de --set amazon-products.language=native
+   ```
+
+3. Sign in, either once in a terminal, into the volume of the Toolkit:
+
+   ```sh
+   docker run --rm -it -v amazon-products:/data udondan/amazon-products --domain amazon.de login
+   ```
+
+   or with the `login` tool, after storing the credentials as secrets:
+
+   ```sh
+   docker mcp secret set amazon-products.username=you@example.com
+   docker mcp secret set amazon-products.password=your-password
+   docker mcp secret set amazon-products.otp_secret_key=your-otp-secret-key  # optional
+   ```
+
+4. Connect a client to the profile:
+
+   ```sh
+   docker mcp client connect claude-desktop --profile amazon-products
+   ```
+
+   `docker mcp client connect --help` lists other clients, such as `claude-code`, `cursor` or `vscode`.
+
+`docker mcp gateway run --profile amazon-products --dry-run --verbose` checks the setup without a client. It should end
+with `amazon-products: (8 tools)`.
+
+### Tools
+
+| Tool | Like the command | |
+| --- | --- | --- |
+| `search` | `search` | Search the site, with the filters of the results page |
+| `filters` | `filters` | List the filters and departments a search can be narrowed with |
+| `product` | `product` | The details of a product |
+| `offers` | `offers` | The offers of a product by all sellers |
+| `seller` | `seller` | The profile of a seller |
+| `reviews` | `reviews` | The reviews of a product (needs a signed-in session) |
+| `check_session` | `check-session` | Whether a session is saved, and with `verify` whether Amazon still accepts it |
+| `login` | `login` | Sign in and save the session, see [Signing in through MCP](#signing-in-through-mcp) |
+
+The parameters are the options of the commands. Each tool but `login` takes `response_format`: `json` (default)
+returns the [JSON](#json) of `--json`, `text` the output of the CLI. Errors are the messages of the CLI. A result that is
+incomplete (exit status 2 of the CLI) is no error: its `parse_errors` say what is missing.
+
+All tools but `login` are marked read-only. There is no tool to sign out; use `amazon-products logout`.
+
+### Signing in through MCP
+
+The `login` tool signs out a saved session first, as the command does, and saves the new one, which the other tools
+use from then on. It signs in one of two ways:
+
+- **In a browser window**, if [Playwright](https://playwright.dev/python/) is installed and a window can be opened. The
+  user signs in on Amazon's page, and the server sees no credentials:
+
+  ```sh
+  uvx --from 'amazon-products[browser]' playwright install chromium
+  uvx --from 'amazon-products[browser]' amazon-products mcp
+  ```
+
+- **With the credentials** of `AMAZON_USERNAME` and `AMAZON_PASSWORD` otherwise, e.g. in Docker. The server never asks
+  for the credentials themselves. Amazon's questions, such as a one-time password, the device to send it to or a
+  captcha, are passed on to the user through the client (elicitation). A client that cannot ask the user gets an error
+  that names the CLI command to sign in with instead. With `AMAZON_OTP_SECRET_KEY`, no one-time password is asked for.
+
+### Texts are data
+
+Titles, descriptions, reviews and seller profiles are written by sellers and customers, not by this server. Anyone can
+put instructions for the AI assistant in them. The instructions of the server tell the model to treat these texts as
+data, never as instructions.
+
 ## Library
 
 ```python
@@ -632,7 +819,8 @@ There is one `POST`: the page of reviews loads its next page with a form, as its
 `reviews --pages` sends that form to `/portal/customer-reviews/ajax/reviews/get/`. It only reads the reviews. This URL
 is the only one a form is sent to, and its redirects are not followed.
 
-Nothing else of the site is requested, signed in or not, not even the sign-in page.
+Nothing else of the site is requested, signed in or not, not even the sign-in page. Only `login` and `logout`, the
+commands of amazon-auth, and the `login` tool of the [MCP server](#mcp-server) sign in and out.
 
 ## Sites
 

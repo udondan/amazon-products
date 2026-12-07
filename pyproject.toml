@@ -17,9 +17,15 @@ classifiers = [
 ]
 dependencies = [
     "amazon-auth>=1.0.0,<2",
+    "anyio==4.16.0",
     "beautifulsoup4==4.15.0",
     "click==8.5.1",
+    "mcp[cli]==2.3.0",
+    "pydantic==2.14.4",
 ]
+
+[project.optional-dependencies]
+browser = ["amazon-auth[browser]>=1.0.0,<2"]
 
 [project.scripts]
 amazon-products = "amazon_products.cli:cli"

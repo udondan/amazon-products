@@ -13,6 +13,16 @@
       "type": "toml",
       "path": "uv.lock",
       "jsonpath": "$.package[?(@.name.value==='amazon-products')].version"
+    },
+    {
+      "type": "json",
+      "path": "server.json",
+      "jsonpath": "$.version"
+    },
+    {
+      "type": "json",
+      "path": "server.json",
+      "jsonpath": "$.packages[0].version"
     }
   ],
   "changelog-sections": [

@@ -5,7 +5,6 @@
 
 import logging
 from collections.abc import Callable
-from decimal import Decimal
 from typing import Any, TypeVar
 
 import click
@@ -16,17 +15,18 @@ from amazonauth.session import AmazonSession
 
 from amazon_products.client import ProductsClient
 from amazon_products.constants import NATIVE_LANGUAGE_CONSTANTS
-from amazon_products.exceptions import BotChallengeError, ProductsError, SessionExpiredError
-from amazon_products.models import (
-    Condition,
-    Language,
-    OfferFilter,
-    ParseError,
-    ReviewFilters,
-    ReviewSort,
-    ReviewStars,
-    SearchQuery,
-    Sort,
+from amazon_products.exceptions import ProductsError
+from amazon_products.models import Condition, Language, ParseError, ReviewSort, SearchQuery
+from amazon_products.options import (
+    OFFER_CONDITIONS,
+    REVIEW_STARS,
+    SORTS,
+    FilterSyntaxError,
+    build_query,
+    error_message,
+    offer_filters,
+    partial_messages,
+    review_filters,
 )
 from amazon_products.product_text import format_product
 from amazon_products.review_text import format_reviews
@@ -35,38 +35,6 @@ from amazon_products.serialize import to_json
 from amazon_products.text import format_filters, format_search_result
 
 F = TypeVar("F", bound=Callable[..., Any])
-
-#: The names of the sort orders, as ``--sort`` takes them.
-SORTS = {
-    "relevance": Sort.RELEVANCE,
-    "price-asc": Sort.PRICE_ASC,
-    "price-desc": Sort.PRICE_DESC,
-    "rating": Sort.RATING,
-    "newest": Sort.NEWEST,
-    "bestsellers": Sort.BESTSELLERS,
-}
-
-#: The conditions of offers, as ``offers --condition`` takes them.
-OFFER_CONDITIONS = {
-    "new": OfferFilter.NEW,
-    "used": OfferFilter.USED,
-    "like-new": OfferFilter.USED_LIKE_NEW,
-    "very-good": OfferFilter.USED_VERY_GOOD,
-    "good": OfferFilter.USED_GOOD,
-    "acceptable": OfferFilter.USED_ACCEPTABLE,
-    "collectible": OfferFilter.COLLECTIBLE,
-}
-
-#: The stars of reviews, as ``reviews --stars`` takes them.
-REVIEW_STARS = {
-    "5": ReviewStars.FIVE,
-    "4": ReviewStars.FOUR,
-    "3": ReviewStars.THREE,
-    "2": ReviewStars.TWO,
-    "1": ReviewStars.ONE,
-    "positive": ReviewStars.POSITIVE,
-    "critical": ReviewStars.CRITICAL,
-}
 
 #: Exit status if some pages could not be read, so the result is incomplete.
 EXIT_PARTIAL = 2
@@ -78,33 +46,20 @@ class _Group(click.Group):
     def invoke(self, ctx: click.Context) -> Any:
         try:
             return super().invoke(ctx)
-        except SessionExpiredError as e:
-            raise click.ClickException(
-                f"{e} Sign in again with:\n  {_command(ctx, 'logout')}\n  {_command(ctx, 'login')}"
-            ) from e
-        except BotChallengeError as e:
-            raise click.ClickException(
-                f"{e} Amazon lets the requests of a signed-in session pass, sign in with:\n"
-                f"  {_command(ctx, 'login')}\n"
-                "If you are signed in already, wait a while before trying again."
-            ) from e
         except (ProductsError, AmazonAuthError) as e:
             logging.getLogger(__name__).debug("An error occurred.", exc_info=True)
-            raise click.ClickException(str(e)) from e
-
-
-def _command(ctx: click.Context, name: str) -> str:
-    domain = f" --domain {ctx.params['domain']}" if ctx.params.get("domain") else ""
-    return f"amazon-products{domain} {name}"
+            raise click.ClickException(error_message(e, ctx.params.get("domain"))) from e
 
 
 @click.group(cls=_Group)
+@click.version_option(package_name="amazon-products", prog_name="amazon-products")
 @click.option(
     "--domain",
     help="The Amazon domain, e.g. amazon.de. Defaults to the domain configured for amazon-auth.",
 )
 @click.option(
     "--delay",
+    envvar="AMAZON_PRODUCTS_DELAY",
     type=click.FloatRange(min=0),
     default=1.5,
     show_default=True,
@@ -118,6 +73,7 @@ def _command(ctx: click.Context, name: str) -> str:
 )
 @click.option(
     "--language",
+    envvar="AMAZON_PRODUCTS_LANGUAGE",
     type=click.Choice([language.value for language in Language]),
     default=Language.ENGLISH.value,
     show_default=True,
@@ -169,13 +125,6 @@ def _client(ctx: click.Context) -> ProductsClient:
     return ProductsClient(session, delay=ctx.obj["delay"])
 
 
-def _filter(value: str) -> tuple[str, str]:
-    group, separator, label = value.partition("=")
-    if not separator or not group.strip() or not label.strip():
-        raise click.BadParameter(f"{value!r} is not GROUP=LABEL, e.g. 'Brands=Anker'.", param_hint="--filter")
-    return group.strip(), label.strip()
-
-
 def query_options(command: F) -> F:
     """The options of a search, shared by ``search`` and ``filters``."""
     options = [
@@ -213,28 +162,12 @@ def query_options(command: F) -> F:
     return command
 
 
-def _decimal(value: float | None) -> Decimal | None:
-    return Decimal(str(value)) if value is not None else None
-
-
 def _query(options: dict[str, Any]) -> SearchQuery:
     """The query of the options of :func:`query_options`."""
-    return SearchQuery(
-        keywords=options["keywords"],
-        category=options["category"],
-        node=options["node"],
-        min_price=_decimal(options["min_price"]),
-        max_price=_decimal(options["max_price"]),
-        brands=list(options["brands"]),
-        min_rating=options["min_rating"],
-        prime=options["prime"],
-        condition=Condition(options["condition"]) if options["condition"] else None,
-        deals=options["deals"],
-        sellers=list(options["sellers"]),
-        filters=[_filter(value) for value in options["filters"]],
-        refinements=list(options["refinements"]),
-        sort=SORTS[options["sort"]] if options["sort"] else None,
-    )
+    try:
+        return build_query(options)
+    except FilterSyntaxError as e:
+        raise click.BadParameter(str(e), param_hint="--filter") from e
 
 
 @cli.command()
@@ -255,10 +188,8 @@ def search(ctx: click.Context, /, as_json: bool, **options: Any) -> None:
 def _exit_if_partial(ctx: click.Context, errors: list[ParseError]) -> None:
     """Report the pages that could not be read, and exit with :data:`EXIT_PARTIAL` if there are any."""
     if errors:
-        for error in errors:
-            saved = f", page saved to {error.html_path}" if error.html_path else ""
-            click.echo(f"Error: {error.message} (page: {error.url}){saved}", err=True)
-        click.echo("The result is incomplete, see parse_errors.", err=True)
+        for line in partial_messages(errors):
+            click.echo(line, err=True)
         ctx.exit(EXIT_PARTIAL)
 
 
@@ -301,11 +232,7 @@ def offers(ctx: click.Context, /, asin_or_url: str, as_json: bool, **options: An
 
     With filters, the featured offer is left out, as Amazon shows it whatever the filters.
     """
-    chosen = [OFFER_CONDITIONS[condition] for condition in options["conditions"]]
-    if options["prime"]:
-        chosen.append(OfferFilter.PRIME)
-    if options["free_shipping"]:
-        chosen.append(OfferFilter.FREE_SHIPPING)
+    chosen = offer_filters(options["conditions"], options["prime"], options["free_shipping"])
     result = _client(ctx).offers(asin_or_url, filters=chosen, pages=options["pages"])
     click.echo(to_json(result) if as_json else format_offers(result))
     _exit_if_partial(ctx, result.parse_errors)
@@ -350,14 +277,27 @@ def reviews(ctx: click.Context, /, asin_or_url: str, as_json: bool, **options: A
 
     Amazon only shows them to a signed-in session, see the login command.
     """
-    filters = ReviewFilters(
-        sort=ReviewSort(options["sort"]) if options["sort"] else None,
-        stars=REVIEW_STARS[options["stars"]] if options["stars"] else None,
-        verified=options["verified"],
-        media=options["media"],
-        current_format=options["current_format"],
-        keywords=options["keywords"],
-    )
-    result = _client(ctx).reviews(asin_or_url, filters=filters, pages=options["pages"])
+    pages = options.pop("pages")
+    result = _client(ctx).reviews(asin_or_url, filters=review_filters(options), pages=pages)
     click.echo(to_json(result) if as_json else format_reviews(result))
     _exit_if_partial(ctx, result.parse_errors)
+
+
+@cli.command("mcp")
+@click.pass_context
+def mcp_server(ctx: click.Context) -> None:
+    """Start the MCP server, over stdio, for AI assistants.
+
+    Its tools are the commands search, filters, product, offers, seller, reviews, check-session and login, with the
+    options given before mcp (--domain, --language, --delay, --debug, --output-dir).
+    """
+    from amazon_products.mcp_server import Settings, run
+
+    run(
+        Settings(
+            config_data=ctx.obj["config_data"],
+            delay=ctx.obj["delay"],
+            debug=ctx.obj["debug"],
+            language=ctx.obj["language"],
+        )
+    )
