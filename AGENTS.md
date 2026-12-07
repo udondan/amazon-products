@@ -30,13 +30,13 @@ or text. Login and the session come from the `amazon-auth` dependency.
 - `cli.py`: click group, entry point `amazon-products`. `login`, `logout` and `check-session` are amazon-auth's
   commands, re-exported. `search` and `filters` build a `ProductsClient`. `_Group` turns the errors into messages
   with hints (sign in, wait).
-- `pages.py` → `PageLoader`: all HTTP. It checks every URL against the read-only allow-list, waits `delay` (plus up to
+- `pages.py` → `PageLoader`: all HTTP. It checks every URL and redirect against the read-only allow-list, waits `delay` (plus up to
   half of it at random) between requests, sends the headers of a navigation within the site, detects the bot
   protection (WAF challenge with status 202, block page with 503), missing pages (404) and sign-in redirects, retries
   a page once (`load_page`) and saves failed and debug pages.
 - `client.py` → `ProductsClient`. `search()` resolves the named filters of the `SearchQuery` (`_refinements`: up to
-  `MAX_RESOLVE_ROUNDS` loads of the first results page, a brand falls back to `p_89:<name>`), then loads the pages.
-  Only a failure of the first page is fatal.
+  `MAX_RESOLVE_ROUNDS` loads of the first results page, a brand falls back to `p_89:<name>`, and then all brands do),
+  then loads the pages. Only a failure of the first page is fatal.
 - `query.py`: the search URL (`k`, `i`, `rh`, `s`, `page`), the fixed `rh` values (node, price, sellers, raw values)
   and the lookup of named filters in the filter groups of a page.
 - `parse/`: pure functions from HTML to models, with no requests. All CSS selectors are in `parse/selectors.py`.
@@ -46,5 +46,6 @@ or text. Login and the session come from the `amazon-auth` dependency.
   the plain-text output.
 
 Error model: a failure of the first results page, an unresolved filter, the bot protection, a captcha and an expired
-session are fatal (exit 1). A later results page that fails twice ends the search with a `ParseError` in
-`parse_errors` (exit 2, partial result). The page is saved to `~/.cache/amazon-products/failed/`.
+session are fatal (exit 1). A later results page that fails twice, or does not exist (404, not retried), ends the
+search with a `ParseError` in `parse_errors` (exit 2, partial result). A received page is saved to
+`~/.cache/amazon-products/failed/`.

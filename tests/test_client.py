@@ -109,6 +109,13 @@ def test_search_brand_fallback(
     assert "does not list --brand Delock, filtering by p_89:Delock instead" in caplog.text
 
 
+def test_search_brand_fallback_keeps_alternatives(client: ProductsClient, mock: responses.RequestsMock) -> None:
+    """A listed and an unlisted brand both go by name, so either of them matches."""
+    html_response(mock, DE_SEARCH_URL, DE_SEARCH)
+    client.search(SearchQuery("usb c kabel", prime=True, brands=["Anker", "Delock"]))
+    assert params(request_urls(mock)[-1])["rh"] == [f"{DE_PRIME},p_89:Anker|Delock"]
+
+
 def test_search_unresolved_filter(client: ProductsClient, mock: responses.RequestsMock) -> None:
     html_response(mock, DE_SEARCH_URL, DE_SEARCH)
     with pytest.raises(FilterError, match="The results page offers no filter for --filter Color=Red"):
@@ -143,6 +150,17 @@ def test_search_later_page_fails(client: ProductsClient, mock: responses.Request
     assert len(result.parse_errors) == 1
     assert result.parse_errors[0].url == request_urls(mock)[1]
     assert result.parse_errors[0].html_path is not None
+
+
+def test_search_later_page_missing(client: ProductsClient, mock: responses.RequestsMock) -> None:
+    html_response(mock, DE_SEARCH_URL, DE_SEARCH)
+    mock.get(DE_SEARCH_URL, body="<h1>Not found</h1>", status=404, content_type=TEXT_HTML_UTF8)
+    result = client.search(SearchQuery("usb c kabel"), pages=3)
+    # Not retried, and the items of the first page are kept
+    assert (len(result.items), result.pages, len(mock.calls)) == (22, 1, 2)
+    error = result.parse_errors[0]
+    assert (error.url, error.html_path) == (request_urls(mock)[1], None)
+    assert "does not exist" in error.message
 
 
 def test_search_no_pages(client: ProductsClient, mock: responses.RequestsMock) -> None:

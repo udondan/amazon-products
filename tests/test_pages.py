@@ -143,6 +143,30 @@ def test_sign_in_redirect(loader: PageLoader, mock: responses.RequestsMock) -> N
     mock.get(sign_in, body="<form name='signIn'></form>", content_type=TEXT_HTML_UTF8)
     with pytest.raises(SessionExpiredError, match=r"redirected .* to the sign-in page"):
         loader.load_page(URL, "search", title)
+    # The sign-in page is not requested
+    assert [call.request.url for call in mock.calls] == [URL]
+
+
+def test_follows_read_only_redirect(loader: PageLoader, mock: responses.RequestsMock) -> None:
+    target = f"{DE_BASE_URL}/s?k=kabel&page=1"
+    mock.get(URL, status=301, headers={"Location": "/s?k=kabel&page=1"})
+    mock.get(target, body="<h1>ok</h1>", content_type=TEXT_HTML_UTF8)
+    assert loader.get(URL) == "<h1>ok</h1>"
+    assert [call.request.url for call in mock.calls] == [URL, target]
+
+
+def test_refuses_other_redirect(loader: PageLoader, mock: responses.RequestsMock) -> None:
+    mock.get(URL, status=302, headers={"Location": f"{DE_BASE_URL}/gp/cart/view.html"})
+    with pytest.raises(ProductsError, match=r"Refused to request .*/gp/cart/view\.html"):
+        loader.get(URL)
+    assert len(mock.calls) == 1
+
+
+def test_too_many_redirects(loader: PageLoader, mock: responses.RequestsMock) -> None:
+    mock.get(URL, status=302, headers={"Location": URL})
+    with pytest.raises(ProductsError, match="more than 5 times"):
+        loader.get(URL)
+    assert len(mock.calls) == pages.MAX_REDIRECTS + 1
 
 
 def test_retry(loader: PageLoader, mock: responses.RequestsMock, failed_dir: Path) -> None:

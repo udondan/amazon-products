@@ -94,7 +94,8 @@ Filters of the same group are combined with "or", different groups with "and", a
 `--prime`, `--min-rating`, `--condition`, `--deals`, `--brand` and `--filter` are offered by the results page with
 IDs that differ by site and search. They are looked up in the filters of the first results page, which costs one more
 request (two or three if a filter only shows up within a department chosen by another one). A filter the page does not
-offer is an error that lists what the page offers instead. A brand the page does not list is searched by its name.
+offer is an error that lists what the page offers instead. A brand the page does not list is searched by its name,
+and so are the other brands of the search, so that any of them still matches.
 
 | Option | |
 | --- | --- |
@@ -158,7 +159,7 @@ The exit status is 0 on success and 1 on an error, which is printed as a message
 that cannot be loaded or read ends the search early: the results so far are printed, the error goes to stderr, and the
 exit status is 2. In JSON, such errors are listed in `parse_errors`.
 
-A page that cannot be loaded or read is loaded once more. If it fails again, it is saved to
+A page that cannot be loaded or read is loaded once more, unless it does not exist. If it fails again, it is saved to
 `~/.cache/amazon-products/failed` (or below `$XDG_CACHE_HOME`), so its structure can be analyzed, and the message names
 the file. A captcha, the bot protection or an expired session is not retried: the message says what to do, for example
 to sign in.
@@ -254,7 +255,8 @@ The parsers in `amazon_products.parse` are pure functions of the page HTML and s
 ## Read-only
 
 The client only sends `GET` requests, and only for results pages (`/s?k=…`). Every URL is checked against an
-allow-list, including its host, before it is requested, so nothing else of the site is requested, signed in or not.
+allow-list, including its host, before it is requested, and so is every redirect before it is followed. Nothing else
+of the site is requested, signed in or not, not even the sign-in page.
 
 ## Sites
 

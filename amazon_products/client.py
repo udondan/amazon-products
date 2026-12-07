@@ -7,7 +7,7 @@ from amazonauth.session import AmazonSession
 from bs4 import BeautifulSoup
 
 from amazon_products import query as q
-from amazon_products.exceptions import ProductsError
+from amazon_products.exceptions import NotFoundError, ProductsError
 from amazon_products.locales import get_locale
 from amazon_products.models import (
     FilterGroup,
@@ -81,7 +81,7 @@ class ProductsClient:
                 break
             number += 1
             url = q.search_url(self.base_url, query, refinements, number)
-            page, page_errors = self._load_search_page(url, number)
+            page, page_errors = self._load_later_page(url, number)
             errors.extend(page_errors)
         if max_results is not None:
             items = items[:max_results]
@@ -120,24 +120,40 @@ class ProductsClient:
 
     def _refinements(self, query: SearchQuery) -> list[str]:
         """The ``rh`` values of ``query``, with its named filters resolved through the results pages."""
-        refinements = q.fixed_refinements(query)
+        fixed = q.fixed_refinements(query)
         pending = q.named_filters(query, self.locale)
+        resolved: dict[q.NamedFilter, str] = {}
         groups: list[FilterGroup] = []
         for _ in range(MAX_RESOLVE_ROUNDS):
             if not pending:
-                return refinements
-            groups = self._first_page(query, refinements).filters
-            resolved = [(named, value) for named in pending if (value := q.resolve(named, groups)) is not None]
-            if not resolved:
                 break
-            refinements = refinements + [value for _, value in resolved]
-            pending = [named for named in pending if named not in {named for named, _ in resolved}]
+            groups = self._first_page(query, fixed + list(resolved.values())).filters
+            found = {named: value for named in pending if (value := q.resolve(named, groups)) is not None}
+            if not found:
+                break
+            resolved.update(found)
+            pending = [named for named in pending if named not in found]
+        return fixed + list(self._with_fallbacks(resolved, pending, groups).values())
+
+    @staticmethod
+    def _with_fallbacks(
+        resolved: dict[q.NamedFilter, str], pending: list[q.NamedFilter], groups: list[FilterGroup]
+    ) -> dict[q.NamedFilter, str]:
+        """The resolved values, and the fallbacks of the ``pending`` filters.
+
+        :raises FilterError: If a pending filter has no fallback.
+        """
+        fallbacks: dict[q.NamedFilter, str] = {}
         for named in pending:
             if named.fallback is None:
                 raise q.unresolved_error(named, groups)
             logger.info(f"The results page does not list {named.name}, filtering by {named.fallback} instead.")
-            refinements = [*refinements, named.fallback]
-        return refinements
+            fallbacks[named] = named.fallback
+        if not fallbacks:
+            return resolved
+        # Filters of different keys must all match. So the filters with a fallback (the brands) use it all, so that
+        # they stay alternatives of the same key.
+        return {named: named.fallback or value for named, value in resolved.items()} | fallbacks
 
     def _first_page(self, query: SearchQuery, refinements: list[str]) -> SearchPage:
         url = q.search_url(self.base_url, query, refinements)
@@ -145,6 +161,13 @@ class ProductsClient:
         if page is None:
             raise self._first_page_error(errors)
         return page
+
+    def _load_later_page(self, url: str, number: int) -> tuple[SearchPage | None, list[ParseError]]:
+        """Load a results page after the first. A missing page ends the search with the pages loaded so far."""
+        try:
+            return self._load_search_page(url, number)
+        except NotFoundError as e:
+            return None, [ParseError(url=url, message=str(e))]
 
     def _load_search_page(self, url: str, number: int) -> tuple[SearchPage | None, list[ParseError]]:
         parse = partial(self._parse_search_page, number=number)

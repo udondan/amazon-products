@@ -12,7 +12,7 @@ import time
 from collections.abc import Callable
 from datetime import datetime
 from typing import TypeVar
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 from amazonauth.exception import AmazonAuthError
 from amazonauth.session import AmazonSession
@@ -42,6 +42,8 @@ READ_ONLY_URLS = [
 
 #: Status of the page Amazon blocks robots with, e.g. "Sorry! Something went wrong!" or "Tut uns Leid!".
 BLOCKED_STATUS = 503
+#: The most redirects followed for one page.
+MAX_REDIRECTS = 5
 #: The AWS WAF challenge, a page that only loads the requested one after its JavaScript has run.
 WAF_CHALLENGE = re.compile(r"\bwindow\.gokuProps\s*=|<script[^>]+\.awswaf\.com/[^>]*challenge\.js")
 
@@ -128,17 +130,41 @@ class PageLoader:
     def get(self, url: str) -> str:
         """Request a page with ``GET``, after :attr:`delay` since the last request.
 
-        :raises ProductsError: If the URL is not a known read-only URL of the site, or the page cannot be loaded.
+        Redirects are followed only to read-only URLs, and never to the sign-in page.
+
+        :raises ProductsError: If the URL or a redirect is not a known read-only URL of the site, or the page cannot
+            be loaded.
+        :raises SessionExpiredError: If Amazon redirects to the sign-in page.
         """
         self._check_read_only(url)
         self._wait()
-        # A page of the site that links the requested one, as when following a link in a browser
-        headers = {"Referer": f"{self.base_url}/", "Sec-Fetch-Site": "same-origin"}
         try:
-            response = self.session.get(url, headers=headers).response
+            response = self._follow(url)
         finally:
             self._last_request = time.monotonic()
         return self._text(response, url)
+
+    def _follow(self, url: str) -> Response:
+        """Request ``url`` and follow its redirects, each only if it is a read-only URL too.
+
+        :raises SessionExpiredError: If Amazon redirects to the sign-in page, which is not requested.
+        """
+        # A page of the site that links the requested one, as when following a link in a browser
+        headers = {"Referer": f"{self.base_url}/", "Sec-Fetch-Site": "same-origin"}
+        location = url
+        for _ in range(MAX_REDIRECTS + 1):
+            response = self.session.get(location, headers=headers, allow_redirects=False).response
+            if not response.is_redirect:
+                return response
+            location = urljoin(location, response.headers["Location"])
+            if self._is_sign_in(location):
+                raise SessionExpiredError(f"Amazon redirected {url} to the sign-in page.")
+            self._check_read_only(location)
+        raise ProductsError(f"Amazon redirected {url} more than {MAX_REDIRECTS} times.")
+
+    def _is_sign_in(self, url: str) -> bool:
+        sign_in_url: str = self.session.config.constants.SIGN_IN_URL
+        return url.startswith(sign_in_url) or urlparse(url).path.startswith(urlparse(sign_in_url).path)
 
     def _wait(self) -> None:
         if self._last_request is None or self.delay <= 0:
@@ -160,8 +186,6 @@ class PageLoader:
             raise ProductsError(f"Refused to request {url!r}, it is not a known read-only URL.")
 
     def _text(self, response: Response, url: str) -> str:
-        if response.url.startswith(self.session.config.constants.SIGN_IN_URL):
-            raise SessionExpiredError(f"Amazon redirected {url} to the sign-in page.")
         if response.status_code == 404:
             raise NotFoundError(f"The page {url} does not exist.")
         # Amazon sends some pages without charset, where requests would fall back to ISO-8859-1.
