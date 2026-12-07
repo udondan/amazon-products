@@ -1,4 +1,4 @@
-"""The client of the library: search Amazon, read its filters and the details of products."""
+"""The client of the library: search Amazon, read its filters, the details and reviews of products and sellers."""
 
 import json
 import logging
@@ -11,6 +11,7 @@ from amazonauth.session import AmazonSession
 from bs4 import BeautifulSoup
 
 from amazon_products import query as q
+from amazon_products import review_query as rq
 from amazon_products.exceptions import NotFoundError, ProductsError
 from amazon_products.locales import get_locale
 from amazon_products.models import (
@@ -20,6 +21,8 @@ from amazon_products.models import (
     ParseError,
     Product,
     ProductOffers,
+    ProductReviews,
+    ReviewFilters,
     SearchFilters,
     SearchPage,
     SearchQuery,
@@ -31,8 +34,10 @@ from amazon_products.pages import PageLoader
 from amazon_products.parse.filters import parse_categories, parse_sorts
 from amazon_products.parse.offers import parse_offers_page
 from amazon_products.parse.product import parse_product_page
+from amazon_products.parse.reviews import parse_reviews_page
 from amazon_products.parse.search import ASIN, parse_search_page
 from amazon_products.parse.seller import parse_seller_page
+from amazon_products.review_pages import load_later_reviews
 
 logger = logging.getLogger(__name__)
 
@@ -184,6 +189,43 @@ class ProductsClient:
             number = result.pages + 1
             page, page_errors = self._load_later_offers_page(self._offers_url(asin, filters, number), number)
             result.parse_errors.extend(page_errors)
+        return result
+
+    def reviews(self, asin_or_url: str, filters: ReviewFilters | None = None, pages: int = 1) -> ProductReviews:
+        """The reviews of a product, by its ASIN or the URL of its page on the session's site.
+
+        Amazon only shows them to a signed-in session. A page lists ten reviews, and a button on it loads the next
+        ten: it posts a form, the one request of this client that is no ``GET``, see
+        :data:`~amazon_products.pages.READ_ONLY_FORMS`.
+
+        :param filters: The filters and the order of the reviews.
+        :param pages: The most pages of reviews to load.
+        :raises SessionExpiredError: If the session is not signed in.
+        :raises ProductsError: If the value is no ASIN or product URL of the site, or the first page cannot be
+            loaded or read. Later pages that cannot be read are listed in :attr:`ProductReviews.parse_errors`.
+        """
+        if pages < 1:
+            raise ProductsError("At least one page of reviews must be loaded.")
+        asin = self.asin_of(asin_or_url)
+        filters = filters or ReviewFilters()
+        parse = partial(parse_reviews_page, locale=self.locale)
+        first, errors = self.loader.load_page(rq.reviews_url(self.base_url, asin, filters), "reviews_1", parse)
+        if first is None:
+            raise self._first_page_error(errors)
+        result = ProductReviews(
+            asin=asin,
+            url=first.url,
+            title=first.title,
+            filters=filters,
+            rating=first.rating,
+            rating_count=first.rating_count,
+            review_count=first.review_count,
+            rating_histogram=first.rating_histogram,
+            reviews=first.reviews,
+            pages=1,
+        )
+        if pages > 1:
+            load_later_reviews(self.loader, self.locale, result, first, pages)
         return result
 
     def seller(self, seller_id_or_url: str) -> Seller:

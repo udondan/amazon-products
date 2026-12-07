@@ -8,8 +8,8 @@ from amazon_products.models import Condition
 class EnglishProductsLocale(ProductsLocale):
     """The pages in English, on every site that offers them."""
 
-    RATING_RE = re.compile(r"(?P<rating>\d+(?:\.\d+)?) out of 5 stars")
-    RATING_COUNT_RE = re.compile(r"(?P<count>[\d,]+) ratings?\b")
+    RATING_RE = re.compile(r"(?P<rating>\d+(?:\.\d+)?) out of 5(?: stars|$)")
+    RATING_COUNT_RE = re.compile(r"(?P<count>[\d,]+) (?:global )?ratings?\b")
     TOTAL_RESULTS_RE = re.compile(r"(?P<over>over )?(?P<count>[\d,]+) results?\b")
     BOUGHT_PAST_MONTH_RE = re.compile(r"\bbought in past month\b")
     CONDITION_LABELS: ClassVar[dict[Condition, list[str]]] = {
@@ -18,7 +18,7 @@ class EnglishProductsLocale(ProductsLocale):
         Condition.RENEWED: ["renewed", "refurbished"],
     }
 
-    HISTOGRAM_RE = re.compile(r"(?P<percent>\d+) percent of reviews have (?P<stars>[1-5]) stars?")
+    HISTOGRAM_RE = re.compile(r"(?P<percent>\d+)(?: percent|%) of reviews have (?P<stars>[1-5]) stars?")
     BYLINE_RES: ClassVar[list[re.Pattern[str]]] = [
         re.compile(r"Visit the (?P<brand>.+) Store"),
         re.compile(r"Brand: (?P<brand>.+)"),
@@ -30,6 +30,7 @@ class EnglishProductsLocale(ProductsLocale):
     CUSTOMER_REVIEWS_DETAIL = "Customer Reviews"
     SHIPS_FROM_AND_SOLD_BY_LABELS: ClassVar[list[str]] = ["shipper / seller", "ships from and sold by"]
     REVIEW_DATE_RE = re.compile(r"Reviewed in (?P<country>.+?) on (?P<date>.+)")
+    REVIEW_COUNT_RE = re.compile(r"(?P<count>[\d,]+) (?:matching )?customer reviews?\b")
     HELPFUL_RE = re.compile(r"(?P<count>[\d,]+|one) (?:person|people) found this helpful", re.IGNORECASE)
     ONE = "one"
     DATE_RES: ClassVar[list[re.Pattern[str]]] = [

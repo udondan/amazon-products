@@ -15,7 +15,7 @@ def format_product(product: Product) -> str:
         section("Description", [product.description] if product.description else []),
         _product_details(product),
         _list("Images", product.images),
-        *(_review(review) for review in product.reviews),
+        *(format_review(review) for review in product.reviews),
     ]
     return "\n\n".join(block for block in sections if block)
 
@@ -90,7 +90,8 @@ def _product_details(product: Product) -> str:
     return section("Details", lines)
 
 
-def _review(review: ProductReview) -> str:
+def format_review(review: ProductReview) -> str:
+    """A review in a block: stars and title, then author, date and votes, the variant, the text and the pictures."""
     stars = f"{review.rating}★ " if review.rating is not None else ""
     helpful = f"{review.helpful_count} found this helpful" if review.helpful_count else None
     date = review.date.isoformat() if review.date else None
@@ -99,6 +100,7 @@ def _review(review: ProductReview) -> str:
         notes(review.author, review.country, date, verified, helpful),
         review.variant,
         review.text,
+        *review.images,
     ]
     heading = f"Review: {stars}{review.title or ''}".rstrip()
     return "\n".join([heading, *(f"  {line}" for line in lines if line)])

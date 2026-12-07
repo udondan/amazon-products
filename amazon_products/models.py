@@ -225,7 +225,7 @@ class Variation:
 
 @dataclass
 class ProductReview:
-    """A customer review shown on a product page."""
+    """A customer review, of a product page or of the page of all reviews."""
 
     id: str
     #: Stars, 1 to 5.
@@ -241,6 +241,8 @@ class ProductReview:
     verified_purchase: bool = False
     text: str | None = None
     helpful_count: int = 0
+    #: The pictures of the review in full size.
+    images: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -435,3 +437,94 @@ class Seller:
     business_address: list[str] = field(default_factory=list)
     #: The latest ratings of customers that the page shows.
     feedback: list[SellerFeedback] = field(default_factory=list)
+
+
+class ReviewSort(Enum):
+    """The orders of reviews, by the value of Amazon's ``sortBy`` parameter."""
+
+    HELPFUL = "helpful"
+    RECENT = "recent"
+
+
+class ReviewStars(Enum):
+    """The filters of reviews by their stars, by the value of Amazon's ``filterByStar`` parameter."""
+
+    FIVE = "five_star"
+    FOUR = "four_star"
+    THREE = "three_star"
+    TWO = "two_star"
+    ONE = "one_star"
+    #: 4 and 5 stars.
+    POSITIVE = "positive"
+    #: 1 to 3 stars.
+    CRITICAL = "critical"
+
+
+@dataclass
+class ReviewFilters:
+    """The filters and the order of the reviews of a product, see :meth:`ProductsClient.reviews`."""
+
+    sort: ReviewSort | None = None
+    stars: ReviewStars | None = None
+    #: Only reviews of verified purchases.
+    verified: bool = False
+    #: Only reviews with pictures or videos.
+    media: bool = False
+    #: Only reviews of the variant of the ASIN, e.g. its colour, not of all variants.
+    current_format: bool = False
+    #: Only reviews that contain these words.
+    keywords: str | None = None
+
+
+@dataclass
+class ReviewsPaging:
+    """What the next page of reviews is requested with: the page shows them with a button that posts a form."""
+
+    #: The token of the next page, which Amazon gives with each page.
+    next_page_token: str
+    #: The number of the next page.
+    page_number: str
+    #: The tracking value of the button, part of the URL it posts to.
+    reftag: str
+
+
+@dataclass
+class ReviewsPage:
+    """One page of the reviews of a product, see :class:`ProductReviews`."""
+
+    url: str
+    reviews: list[ProductReview]
+    #: The button to the next page, ``None`` if there is none.
+    paging: ReviewsPaging | None = None
+    #: The product's title, the counts and the rating are only on the first page.
+    title: str | None = None
+    rating: Decimal | None = None
+    rating_count: int | None = None
+    review_count: int | None = None
+    rating_histogram: dict[int, int] = field(default_factory=dict)
+    #: The token the next pages are requested with, and the path they are posted to. Only on the first page.
+    csrf_token: str | None = None
+    ajax_path: str | None = None
+
+
+@dataclass
+class ProductReviews:
+    """The reviews of a product, from Amazon's page of all reviews (``/product-reviews/ASIN``)."""
+
+    asin: str
+    url: str
+    title: str | None = None
+    filters: ReviewFilters = field(default_factory=ReviewFilters)
+    #: Average rating in stars, 1 to 5, of all ratings.
+    rating: Decimal | None = None
+    #: The number of all ratings, with and without text.
+    rating_count: int | None = None
+    #: The number of reviews that match the filters.
+    review_count: int | None = None
+    #: The share of all ratings in percent by stars, e.g. ``{5: 90, 4: 7, 3: 2, 2: 0, 1: 1}``.
+    rating_histogram: dict[int, int] = field(default_factory=dict)
+    reviews: list[ProductReview] = field(default_factory=list)
+    #: The number of pages loaded.
+    pages: int = 0
+    #: Pages after the first that could not be loaded or read, so :attr:`reviews` is incomplete.
+    parse_errors: list[ParseError] = field(default_factory=list)

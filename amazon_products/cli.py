@@ -16,8 +16,18 @@ from amazonauth.session import AmazonSession
 
 from amazon_products.client import ProductsClient
 from amazon_products.exceptions import BotChallengeError, ProductsError, SessionExpiredError
-from amazon_products.models import Condition, OfferFilter, ParseError, SearchQuery, Sort
+from amazon_products.models import (
+    Condition,
+    OfferFilter,
+    ParseError,
+    ReviewFilters,
+    ReviewSort,
+    ReviewStars,
+    SearchQuery,
+    Sort,
+)
 from amazon_products.product_text import format_product
+from amazon_products.review_text import format_reviews
 from amazon_products.seller_text import format_offers, format_seller
 from amazon_products.serialize import to_json
 from amazon_products.text import format_filters, format_search_result
@@ -43,6 +53,17 @@ OFFER_CONDITIONS = {
     "good": OfferFilter.USED_GOOD,
     "acceptable": OfferFilter.USED_ACCEPTABLE,
     "collectible": OfferFilter.COLLECTIBLE,
+}
+
+#: The stars of reviews, as ``reviews --stars`` takes them.
+REVIEW_STARS = {
+    "5": ReviewStars.FIVE,
+    "4": ReviewStars.FOUR,
+    "3": ReviewStars.THREE,
+    "2": ReviewStars.TWO,
+    "1": ReviewStars.ONE,
+    "positive": ReviewStars.POSITIVE,
+    "critical": ReviewStars.CRITICAL,
 }
 
 #: Exit status if some pages could not be read, so the result is incomplete.
@@ -279,3 +300,45 @@ def seller(ctx: click.Context, seller_id_or_url: str, as_json: bool) -> None:
     """Show the profile of a seller: ratings, business details and the latest feedback, by its ID or a URL with it."""
     result = _client(ctx).seller(seller_id_or_url)
     click.echo(to_json(result) if as_json else format_seller(result))
+
+
+@cli.command()
+@click.argument("asin_or_url", metavar="ASIN_OR_URL")
+@click.option(
+    "--sort",
+    type=click.Choice([sort.value for sort in ReviewSort]),
+    help="The order of the reviews. Amazon shows the most helpful first.",
+)
+@click.option(
+    "--stars",
+    type=click.Choice(list(REVIEW_STARS)),
+    help="Only reviews with these stars: 1 to 5, positive (4 and 5) or critical (1 to 3).",
+)
+@click.option("--verified", is_flag=True, default=False, help="Only reviews of verified purchases.")
+@click.option("--media", is_flag=True, default=False, help="Only reviews with pictures or videos.")
+@click.option(
+    "--current-format",
+    is_flag=True,
+    default=False,
+    help="Only reviews of this variant of the product (e.g. its colour), not of all variants.",
+)
+@click.option("--search", "keywords", metavar="TEXT", help="Only reviews that contain TEXT.")
+@click.option("--pages", type=click.IntRange(min=1), default=1, show_default=True, help="The most pages to load.")
+@click.option("--json", "as_json", is_flag=True, default=False, help="Print JSON.")
+@click.pass_context
+def reviews(ctx: click.Context, /, asin_or_url: str, as_json: bool, **options: Any) -> None:
+    """List the reviews of a product, by its ASIN or the URL of its page. Ten reviews make a page.
+
+    Amazon only shows them to a signed-in session, see the login command.
+    """
+    filters = ReviewFilters(
+        sort=ReviewSort(options["sort"]) if options["sort"] else None,
+        stars=REVIEW_STARS[options["stars"]] if options["stars"] else None,
+        verified=options["verified"],
+        media=options["media"],
+        current_format=options["current_format"],
+        keywords=options["keywords"],
+    )
+    result = _client(ctx).reviews(asin_or_url, filters=filters, pages=options["pages"])
+    click.echo(to_json(result) if as_json else format_reviews(result))
+    _exit_if_partial(ctx, result.parse_errors)

@@ -17,6 +17,16 @@ def normalize_space(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+def _search(pattern: re.Pattern[str], text: str | None) -> re.Match[str] | None:
+    """The first match of ``pattern`` in ``text`` with its spaces normalized, ``None`` if there is no text."""
+    return pattern.search(normalize_space(text)) if text else None
+
+
+def _fullmatch(pattern: re.Pattern[str], text: str | None) -> re.Match[str] | None:
+    """The match of ``pattern`` with all of ``text`` with its spaces normalized, ``None`` if there is no text."""
+    return pattern.fullmatch(normalize_space(text)) if text else None
+
+
 class ProductsLocale:
     """Texts and formats of the pages in one language.
 
@@ -28,9 +38,9 @@ class ProductsLocale:
     :param currency_symbol: The symbol the site shows its prices with.
     """
 
-    #: Average rating, e.g. "4.6 out of 5 stars". Group: rating.
+    #: Average rating, e.g. "4.6 out of 5 stars" or "4.8 out of 5". Group: rating.
     RATING_RE: ClassVar[re.Pattern[str]]
-    #: Number of ratings, e.g. "15,658 ratings". Group: count.
+    #: Number of ratings, e.g. "15,658 ratings" or "8,886 global ratings". Group: count.
     RATING_COUNT_RE: ClassVar[re.Pattern[str]]
     #: Number of results, e.g. "1-24 of over 1,000 results for". Groups: over (optional), count.
     TOTAL_RESULTS_RE: ClassVar[re.Pattern[str]]
@@ -41,7 +51,8 @@ class ProductsLocale:
     #: Text of the label of a crossed-out price that is not part of the label, e.g. the trailing colon.
     LIST_PRICE_LABEL_NOISE: ClassVar[str] = ":"
 
-    #: A row of the rating histogram, e.g. "90 percent of reviews have 5 stars". Groups: percent, stars.
+    #: A row of the rating histogram, e.g. "90 percent of reviews have 5 stars" or "90% of reviews have 5 stars".
+    #: Groups: percent, stars.
     HISTOGRAM_RE: ClassVar[re.Pattern[str]]
     #: The link to the brand, e.g. "Visit the Anker Store". Group: brand.
     BYLINE_RES: ClassVar[list[re.Pattern[str]]]
@@ -57,6 +68,8 @@ class ProductsLocale:
     SHIPS_FROM_AND_SOLD_BY_LABELS: ClassVar[list[str]]
     #: The date line of a review, e.g. "Reviewed in Germany on 3 December 2026". Groups: country, date.
     REVIEW_DATE_RE: ClassVar[re.Pattern[str]]
+    #: The number of reviews that match the filters, e.g. "256 matching customer reviews". Group: count.
+    REVIEW_COUNT_RE: ClassVar[re.Pattern[str]]
     #: Helpful votes of a review, e.g. "3 people found this helpful". Group: count, a number or :attr:`ONE`.
     HELPFUL_RE: ClassVar[re.Pattern[str]]
     ONE: ClassVar[str]
@@ -120,16 +133,20 @@ class ProductsLocale:
         return CURRENCY_SYMBOLS.get(symbol, self.currency)
 
     def parse_rating(self, text: str | None) -> Decimal | None:
-        match = self.RATING_RE.search(normalize_space(text)) if text else None
+        match = _search(self.RATING_RE, text)
         return Decimal(match.group("rating").replace(",", ".")) if match else None
 
     def parse_rating_count(self, text: str | None) -> int | None:
-        match = self.RATING_COUNT_RE.search(normalize_space(text)) if text else None
+        match = _search(self.RATING_COUNT_RE, text)
+        return self.parse_int(match.group("count")) if match else None
+
+    def parse_review_count(self, text: str | None) -> int | None:
+        match = _search(self.REVIEW_COUNT_RE, text)
         return self.parse_int(match.group("count")) if match else None
 
     def parse_total_results(self, text: str | None) -> tuple[int, bool] | None:
         """The number of results and whether it is a lower bound only."""
-        match = self.TOTAL_RESULTS_RE.search(normalize_space(text)) if text else None
+        match = _search(self.TOTAL_RESULTS_RE, text)
         if not match:
             return None
         count = self.parse_int(match.group("count"))
@@ -150,7 +167,7 @@ class ProductsLocale:
 
     def parse_histogram_row(self, text: str | None) -> tuple[int, int] | None:
         """The stars and their share in percent of a row of the rating histogram."""
-        match = self.HISTOGRAM_RE.search(normalize_space(text)) if text else None
+        match = _search(self.HISTOGRAM_RE, text)
         return (int(match.group("stars")), int(match.group("percent"))) if match else None
 
     def brand_of_byline(self, text: str | None) -> str | None:
@@ -162,7 +179,7 @@ class ProductsLocale:
         return next((match.group("brand").strip() for match in matches if match), None)
 
     def parse_best_sellers_rank(self, text: str | None) -> BestSellersRank | None:
-        match = self.BEST_SELLERS_RANK_RE.search(normalize_space(text)) if text else None
+        match = _search(self.BEST_SELLERS_RANK_RE, text)
         if not match:
             return None
         rank = self.parse_int(match.group("rank"))
@@ -195,7 +212,7 @@ class ProductsLocale:
 
     def parse_review_date(self, text: str | None) -> tuple[str | None, datetime.date | None]:
         """The country and date of a review, e.g. of ``Reviewed in Germany on 3 December 2026``."""
-        match = self.REVIEW_DATE_RE.fullmatch(normalize_space(text)) if text else None
+        match = _fullmatch(self.REVIEW_DATE_RE, text)
         if not match:
             return None, None
         return match.group("country"), self.parse_date(match.group("date"))
@@ -207,7 +224,7 @@ class ProductsLocale:
 
     def parse_positive(self, text: str | None) -> tuple[int, str] | None:
         """The share of positive ratings in percent and its period, e.g. ``(96, "last 12 months")``."""
-        match = self.POSITIVE_RE.search(normalize_space(text)) if text else None
+        match = _search(self.POSITIVE_RE, text)
         return (int(match.group("percent")), match.group("period").strip()) if match else None
 
     def is_free(self, text: str | None) -> bool:
@@ -215,14 +232,14 @@ class ProductsLocale:
 
     def parse_feedback_byline(self, text: str | None) -> tuple[str | None, datetime.date | None]:
         """The author and date of a seller's feedback, e.g. of ``By Alex on 7 December 2026.``."""
-        match = self.FEEDBACK_BYLINE_RE.fullmatch(normalize_space(text)) if text else None
+        match = _fullmatch(self.FEEDBACK_BYLINE_RE, text)
         if not match:
             return None, None
         return match.group("author"), self.parse_date(match.group("date"))
 
     def parse_helpful_count(self, text: str | None) -> int:
         """The helpful votes of a review, 0 if it states none."""
-        match = self.HELPFUL_RE.search(normalize_space(text)) if text else None
+        match = _search(self.HELPFUL_RE, text)
         if not match:
             return 0
         count = match.group("count")

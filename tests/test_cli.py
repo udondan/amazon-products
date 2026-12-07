@@ -21,6 +21,10 @@ from tests.conftest import (
     DE_OFFERS,
     DE_PRODUCT,
     DE_PRODUCT_ASIN,
+    DE_REVIEWS,
+    DE_REVIEWS_AJAX_URL,
+    DE_REVIEWS_FILTERED,
+    DE_REVIEWS_URL,
     DE_SEARCH,
     DE_SEARCH_URL,
     DE_SELLER,
@@ -300,3 +304,58 @@ def test_seller_invalid() -> None:
     result = run("seller", "nobody")
     assert result.exit_code == 1
     assert "'nobody' is no seller ID or URL." in result.output
+
+
+def test_reviews(mock: responses.RequestsMock) -> None:
+    html_response(mock, DE_REVIEWS_URL, DE_REVIEWS)
+    result = run("reviews", DE_PRODUCT_ASIN)
+    assert result.exit_code == 0, result.output
+    assert result.output.startswith("Anker 240 W USB C to USB C Cable")
+    assert f"{DE_PRODUCT_ASIN} · 10 of 3,036 reviews\n" in result.output
+    assert "4.8★ (8,886 ratings)  5★ 90%  4★ 7%  3★ 2%  2★ 0%  1★ 1%\n" in result.output
+    assert "Robustes Kabel, lädt schnell" in result.output
+    assert request_urls(mock) == [f"{DE_BASE_URL}/product-reviews/{DE_PRODUCT_ASIN}"]
+
+
+def test_reviews_options_json(mock: responses.RequestsMock) -> None:
+    html_response(mock, DE_REVIEWS_URL, DE_REVIEWS_FILTERED)
+    result = run(
+        "reviews", DE_PRODUCT_ASIN, "--sort", "recent", "--stars", "critical", "--verified", "--media",
+        "--current-format", "--search", "kabel", "--json",
+    )  # fmt: skip
+    assert result.exit_code == 0, result.output
+    assert params(request_urls(mock)[0]) == {
+        "sortBy": ["recent"],
+        "reviewerType": ["avp_only_reviews"],
+        "formatType": ["current_format"],
+        "mediaType": ["media_reviews_only"],
+        "filterByStar": ["critical"],
+        "filterByKeyword": ["kabel"],
+    }
+    data = json.loads(result.output)
+    assert data["filters"] == {
+        "sort": "recent",
+        "stars": "critical",
+        "verified": True,
+        "media": True,
+        "current_format": True,
+        "keywords": "kabel",
+    }
+    assert (data["review_count"], len(data["reviews"]), data["pages"]) == (256, 10, 1)
+
+
+@pytest.mark.parametrize(("stars", "value"), [("5", "five_star"), ("1", "one_star"), ("positive", "positive")])
+def test_reviews_stars(mock: responses.RequestsMock, stars: str, value: str) -> None:
+    html_response(mock, DE_REVIEWS_URL, DE_REVIEWS)
+    result = run("reviews", DE_PRODUCT_ASIN, "--stars", stars)
+    assert result.exit_code == 0, result.output
+    assert params(request_urls(mock)[0]) == {"filterByStar": [value]}
+    assert f"filters: {value}" in result.output
+
+
+def test_reviews_partial(mock: responses.RequestsMock) -> None:
+    html_response(mock, DE_REVIEWS_URL, DE_REVIEWS)
+    mock.post(DE_REVIEWS_AJAX_URL, body="<p>not found</p>", status=404, content_type=TEXT_HTML_UTF8)
+    result = run("reviews", DE_PRODUCT_ASIN, "--pages", "2")
+    assert result.exit_code == EXIT_PARTIAL, result.output
+    assert "The result is incomplete, see parse_errors." in result.output

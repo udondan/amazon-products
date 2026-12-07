@@ -235,3 +235,63 @@ def test_failed_page_not_saved(tmp_path: Path, mock: responses.RequestsMock, cap
     assert result is None
     assert errors[0].html_path is None
     assert "The page that could not be read was not saved" in caplog.text
+
+
+FORM_URL = f"{DE_BASE_URL}/portal/customer-reviews/ajax/reviews/get/ref=cm_cr_arp_d_paging_btm_2"
+
+
+def upper(text: str, url: str) -> str:
+    if "broken" in text:
+        raise PageStructureError("Broken", url)
+    return text.upper()
+
+
+def test_post(loader: PageLoader, mock: responses.RequestsMock) -> None:
+    mock.post(FORM_URL, body="ok", content_type=TEXT_HTML_UTF8)
+    assert loader.post(FORM_URL, {"asin": "B0DXDTX47W"}, {"Referer": URL}) == "ok"
+    request = mock.calls[0].request
+    assert (request.method, request.body) == ("POST", "asin=B0DXDTX47W")
+    assert (request.headers["Referer"], request.headers["Origin"]) == (URL, DE_BASE_URL)
+    assert request.headers["Content-Type"].startswith("application/x-www-form-urlencoded")
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        f"{DE_BASE_URL}/s?k=kabel",
+        f"{DE_BASE_URL}/gp/cart/view.html",
+        f"{DE_BASE_URL}/portal/customer-reviews/ajax/reviews/get/ref=x?y=1",
+        "https://www.amazon.com/portal/customer-reviews/ajax/reviews/get/",
+    ],
+)
+def test_post_refuses_other_urls(loader: PageLoader, mock: responses.RequestsMock, url: str) -> None:
+    with pytest.raises(ProductsError, match="Refused to request"):
+        loader.post(url, {}, {})
+    assert len(mock.calls) == 0
+
+
+def test_get_refuses_form_urls(loader: PageLoader, mock: responses.RequestsMock) -> None:
+    with pytest.raises(ProductsError, match="Refused to request"):
+        loader.get(FORM_URL)
+
+
+def test_post_sign_in_redirect(loader: PageLoader, mock: responses.RequestsMock) -> None:
+    mock.post(FORM_URL, status=302, headers={"Location": "/ap/signin?openid.return_to=x"})
+    with pytest.raises(SessionExpiredError, match="to the sign-in page"):
+        loader.post(FORM_URL, {}, {})
+    assert len(mock.calls) == 1
+
+
+def test_post_other_redirect(loader: PageLoader, mock: responses.RequestsMock) -> None:
+    mock.post(FORM_URL, status=302, headers={"Location": "/s?k=kabel"})
+    with pytest.raises(ProductsError, match=r"to .*/s\?k=kabel, which is not followed"):
+        loader.post(FORM_URL, {}, {})
+    assert len(mock.calls) == 1
+
+
+def test_load_form_retry(loader: PageLoader, mock: responses.RequestsMock, failed_dir: Path) -> None:
+    mock.post(FORM_URL, body="broken", content_type=TEXT_HTML_UTF8)
+    mock.post(FORM_URL, body="ok", content_type=TEXT_HTML_UTF8)
+    assert loader.load_form(FORM_URL, {}, {}, "reviews_2", upper) == ("OK", [])
+    assert len(mock.calls) == 2
+    assert [path.name.endswith("_reviews_2_1.html") for path in failed_dir.iterdir()] == [True]

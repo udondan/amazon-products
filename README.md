@@ -11,7 +11,7 @@
 > Unofficial community project. Not affiliated with, endorsed or authorized by Amazon.
 
 Search Amazon from the command line or from Python, with the filters of the results page, and read the details of
-products, all their offers and the profiles of sellers, as text or JSON. Strictly read-only.
+products, their reviews, all their offers and the profiles of sellers, as text or JSON. Read-only.
 
 Built on [amazon-auth](https://github.com/alexdlaird/amazon-auth), which handles login and the session, and requests
 every page in English. Every Amazon site that offers its pages in English is supported; so far it is tested with
@@ -52,6 +52,7 @@ amazon-products --domain amazon.de search "usb c kabel" --prime --min-rating 4 -
 amazon-products --domain amazon.de search "usb c kabel" --brand Anker --max-price 20 --json
 amazon-products --domain amazon.de filters "usb c kabel"
 amazon-products --domain amazon.de product B0DXDTX47W
+amazon-products --domain amazon.de reviews B0DXDTX47W --sort recent --stars critical --pages 3
 amazon-products --domain amazon.com offers 0735211299 --condition used --pages 3
 amazon-products --domain amazon.de seller A2PGPJL0BBLHLX
 ```
@@ -63,7 +64,7 @@ default).
 
 Signing in is optional, but some sites need it. amazon.de, for example, answers anonymous requests with its bot
 protection, a page that only loads the results after its JavaScript has run, and lets the requests of a signed-in
-session pass. amazon.com answers anonymously.
+session pass. amazon.com answers anonymously. Reviews need a signed-in session on every site.
 
 ```sh
 amazon-products --domain amazon.de login           # asks for e-mail address, password and one-time password
@@ -180,6 +181,40 @@ Colour Name:
 `[x]` marks the option of the product shown; each option names the ASIN of its product. `--json` prints all fields,
 see [JSON](#json).
 
+### `reviews`
+
+`reviews` lists the reviews of a product, by its ASIN or the URL of its page, as Amazon's page of all reviews shows
+them, ten to a page. Amazon only shows this page to a signed-in session, see [Sign-in](#sign-in).
+
+```text
+$ amazon-products --domain amazon.de reviews B0DXDTX47W
+Anker 240 W USB C to USB C Cable PD 3.1 [Pack of 2] 1.8 m | USB C Charging Cable for iPhone 18 Pro Max/…
+B0DXDTX47W · 10 of 3,036 reviews
+4.8★ (8,886 ratings)  5★ 90%  4★ 7%  3★ 2%  2★ 0%  1★ 1%
+
+Review: 5★ Robustes Kabel, lädt schnell
+  Reviewer 1 · Germany · 2026-11-17 · Verified Purchase · 5 found this helpful
+  Size Name: 1,8m+1,8m Colour Name: BlackS.
+  Das Kabel macht einen sehr hochwertigen Eindruck. …
+
+Review: 5★ Zuverlässiges Laden und eine praktische Länge
+  Reviewer 2 · Germany · 2026-10-09 · Verified Purchase · 3 found this helpful
+…
+```
+
+The count in the heading is that of the reviews that match the filters; the ratings are those of all ratings, most of
+which come without a written review. The URLs of the pictures of a review follow its text.
+
+| Option | |
+| --- | --- |
+| `--sort` | `helpful` (Amazon's order) or `recent` |
+| `--stars` | Only reviews with `5`, `4`, `3`, `2` or `1` stars, `positive` (4 and 5) or `critical` (1 to 3) |
+| `--verified` | Only reviews of verified purchases |
+| `--media` | Only reviews with pictures or videos |
+| `--current-format` | Only reviews of this variant of the product (e.g. its colour), not of all its variants |
+| `--search TEXT` | Only reviews that contain `TEXT` |
+| `--pages N` | The most pages to load, default 1. Loading stops early at the last page |
+
 ### `offers`
 
 `offers` lists the offers of a product by all sellers, by its ASIN or the URL of its page, as Amazon's page of all
@@ -258,8 +293,8 @@ Feedback: 5★
 
 ### Errors
 
-The exit status is 0 on success and 1 on an error, which is printed as a message. A results page or page of offers
-after the first one that cannot be loaded or read ends the search or the list early: the results so far are printed,
+The exit status is 0 on success and 1 on an error, which is printed as a message. A results page, page of offers or page
+of reviews after the first one that cannot be loaded or read ends the search or the list early: the results so far are printed,
 the error goes to stderr, and the exit status is 2. In JSON, such errors are listed in `parse_errors`. A product or
 seller that does not exist is an error (`The page … does not exist.`).
 
@@ -378,7 +413,8 @@ to sign in.
       "variant": "Size Name: 1,8m+1,8m Colour Name: BlackS.",
       "verified_purchase": true,
       "text": "…",
-      "helpful_count": 0
+      "helpful_count": 0,
+      "images": []
     }
   ]
 }
@@ -390,7 +426,51 @@ to sign in.
 - `details` holds the technical details and product information as the page lists them; the Best Sellers Rank and the
   date first available are also read into fields of their own.
 - `images` are the URLs of the images in full size, the main image first.
-- `reviews` are the reviews the product page shows, usually up to 13.
+- `reviews` are the reviews the product page shows, usually up to 13. `images` are the URLs of their pictures in
+  full size.
+
+`reviews --json` prints the product with its ratings, the filters and the reviews:
+
+```json
+{
+  "asin": "B0DXDTX47W",
+  "url": "https://www.amazon.de/product-reviews/B0DXDTX47W?sortBy=recent",
+  "title": "Anker 240 W USB C to USB C Cable PD 3.1 [Pack of 2] 1.8 m | …",
+  "filters": {
+    "sort": "recent",
+    "stars": null,
+    "verified": false,
+    "media": false,
+    "current_format": false,
+    "keywords": null
+  },
+  "rating": "4.8",
+  "rating_count": 8886,
+  "review_count": 3036,
+  "rating_histogram": {"5": 90, "4": 7, "3": 2, "2": 0, "1": 1},
+  "reviews": [
+    {
+      "id": "R1UWACG993CH8K",
+      "rating": 5,
+      "title": "Robustes Kabel, lädt schnell",
+      "author": "…",
+      "date": "2026-11-17",
+      "country": "Germany",
+      "variant": "Size Name: 1,8m+1,8m Colour Name: BlackS.",
+      "verified_purchase": true,
+      "text": "Das Kabel macht einen sehr hochwertigen Eindruck. …",
+      "helpful_count": 5,
+      "images": []
+    }
+  ],
+  "pages": 1,
+  "parse_errors": []
+}
+```
+
+- `stars` of `filters` is one of `five_star`, `four_star`, `three_star`, `two_star`, `one_star`, `positive` and
+  `critical`.
+- `review_count` is the number of reviews that match the filters, `rating_count` that of all ratings.
 
 `offers --json` prints the product and its offers:
 
@@ -480,7 +560,7 @@ from amazonauth.conf import AmazonAuthConfig
 from amazonauth.session import AmazonSession
 
 from amazon_products.client import ProductsClient
-from amazon_products.models import OfferFilter, SearchQuery, Sort
+from amazon_products.models import OfferFilter, ReviewFilters, ReviewSort, ReviewStars, SearchQuery, Sort
 from amazon_products.serialize import to_json
 
 session = AmazonSession(config=AmazonAuthConfig(data={"domain": "amazon.de"}))  # signed in with `login`, or not
@@ -492,6 +572,9 @@ if result.parse_errors:  # the result is incomplete
     print(to_json(result.parse_errors))
 print(to_json(client.filters(SearchQuery("usb c kabel"))))
 print(to_json(client.product("B0DXDTX47W")))  # or the URL of the product page
+filters = ReviewFilters(sort=ReviewSort.RECENT, stars=ReviewStars.CRITICAL, verified=True)
+reviews = client.reviews("B0DXDTX47W", filters=filters, pages=3)  # needs a signed-in session
+print(to_json(reviews))  # reviews.parse_errors as for search()
 offers = client.offers("0735211299", filters=[OfferFilter.USED, OfferFilter.PRIME], pages=3)
 print(to_json(offers))  # offers.parse_errors as for search()
 print(to_json(client.seller("A2PGPJL0BBLHLX")))  # or a URL with seller=…
@@ -506,7 +589,9 @@ raises `NotFoundError` for a product that does not exist, and `ProductsError` fo
 URL of the session's site, or a page that cannot be loaded or read. `offers()` takes the same values, `filters` (any
 `OfferFilter`; conditions are alternatives, the other filters must all match) and `pages`, and fails like `search()`:
 only a failure of the first page raises. `seller()` takes a seller ID or a URL of the session's site with one, and
-raises like `product()`. `asin_of()` and `seller_id_of()` return the ASIN or seller ID of such a value.
+raises like `product()`. `reviews()` takes the same values as `product()`, `filters` (`ReviewFilters` with `sort`,
+`stars`, `verified`, `media`, `current_format` and `keywords`) and `pages`, raises `SessionExpiredError` if the session
+is not signed in, and fails like `search()` otherwise. `asin_of()` and `seller_id_of()` return the ASIN or seller ID of such a value.
 
 `ProductsClient` also takes `delay` (seconds between two requests, default 1.5), `retry_delay` (seconds before loading
 a failed page again, default 5) and `failed_dir` (where failed pages are saved, default
@@ -516,10 +601,16 @@ The parsers in `amazon_products.parse` are pure functions of the page HTML and s
 
 ## Read-only
 
-The client only sends `GET` requests, and only for results pages (`/s?k=…`), product pages (`/dp/ASIN`), the pages
-of all offers of a product (`/gp/product/ajax/aodAjaxMain?asin=…`) and seller profiles (`/sp?seller=…`). Every URL
-is checked against an allow-list, including its host, before it is requested, and so is every redirect before it is followed. Nothing else
-of the site is requested, signed in or not, not even the sign-in page.
+The client only reads. It sends `GET` requests for results pages (`/s?k=…`), product pages (`/dp/ASIN`), pages of
+reviews (`/product-reviews/ASIN`), the pages of all offers of a product (`/gp/product/ajax/aodAjaxMain?asin=…`) and
+seller profiles (`/sp?seller=…`). Every URL is checked against an allow-list, including its host, before it is
+requested, and so is every redirect before it is followed.
+
+There is one `POST`: the page of reviews loads its next page with a form, as its button does in a browser, so
+`reviews --pages` sends that form to `/portal/customer-reviews/ajax/reviews/get/`. It only reads the reviews. This URL
+is the only one a form is sent to, and its redirects are not followed.
+
+Nothing else of the site is requested, signed in or not, not even the sign-in page.
 
 ## Sites
 
