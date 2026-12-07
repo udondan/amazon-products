@@ -1,0 +1,196 @@
+from pathlib import Path
+
+import pytest
+import responses
+from bs4 import BeautifulSoup
+from requests import ConnectionError as RequestsConnectionError
+
+from amazon_products import pages
+from amazon_products.exceptions import (
+    BotChallengeError,
+    CaptchaError,
+    NotFoundError,
+    PageStructureError,
+    ProductsError,
+    SessionExpiredError,
+)
+from amazon_products.pages import PageLoader, default_failed_dir
+from tests.conftest import (
+    BLOCKED_PAGE,
+    CAPTCHA_PAGE,
+    DE_BASE_URL,
+    TEXT_HTML_UTF8,
+    WAF_CHALLENGE_PAGE,
+    make_session,
+)
+
+URL = f"{DE_BASE_URL}/s?k=kabel"
+
+
+@pytest.fixture
+def loader(tmp_path: Path) -> PageLoader:
+    return PageLoader(make_session(tmp_path), delay=0, retry_delay=0)
+
+
+def title(soup: BeautifulSoup, url: str) -> str:
+    tag = soup.select_one("h1")
+    if tag is None:
+        raise PageStructureError("No title", url, "h1")
+    return tag.get_text()
+
+
+def test_default_failed_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert default_failed_dir() == str(tmp_path / "cache" / "amazon-products" / "failed")
+    monkeypatch.delenv("XDG_CACHE_HOME")
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    assert default_failed_dir() == str(tmp_path / "home" / ".cache" / "amazon-products" / "failed")
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        f"{DE_BASE_URL}/s?k=kabel&page=2",
+        f"{DE_BASE_URL}/s?i=computers&k=kabel",
+    ],
+)
+def test_read_only_urls(loader: PageLoader, mock: responses.RequestsMock, url: str) -> None:
+    mock.get(url, body="<h1>ok</h1>", content_type=TEXT_HTML_UTF8)
+    assert loader.get(url) == "<h1>ok</h1>"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://www.amazon.com/s?k=kabel",
+        "http://www.amazon.de/s?k=kabel",
+        f"{DE_BASE_URL}/s?k=kabel#top",
+        f"{DE_BASE_URL}/s?i=computers",
+        f"{DE_BASE_URL}/s?kk=kabel",
+        f"{DE_BASE_URL}/s",
+        f"{DE_BASE_URL}/gp/cart/view.html?k=kabel",
+        f"{DE_BASE_URL}/sx?k=kabel",
+    ],
+)
+def test_refuses_other_urls(loader: PageLoader, mock: responses.RequestsMock, url: str) -> None:
+    with pytest.raises(ProductsError, match="it is not a known read-only URL"):
+        loader.get(url)
+    assert not mock.calls
+
+
+def test_headers_and_delay(tmp_path: Path, mock: responses.RequestsMock, monkeypatch: pytest.MonkeyPatch) -> None:
+    sleeps: list[float] = []
+    monkeypatch.setattr(pages.time, "sleep", sleeps.append)
+    monkeypatch.setattr(pages.random, "random", lambda: 1.0)
+    clock = iter([100.0, 100.5, 101.0, 110.0, 120.0])
+    monkeypatch.setattr(pages.time, "monotonic", lambda: next(clock))
+    loader = PageLoader(make_session(tmp_path), delay=2, retry_delay=0)
+    mock.get(URL, body="<h1>ok</h1>", content_type=TEXT_HTML_UTF8)
+    loader.get(URL)  # sent at 100.0
+    loader.get(URL)  # 0.5 s later, waits the rest of 3 s
+    loader.get(URL)  # 9 s later, does not wait
+    assert sleeps == [2.5]
+    headers = mock.calls[0].request.headers
+    assert (headers["Referer"], headers["Sec-Fetch-Site"]) == (f"{DE_BASE_URL}/", "same-origin")
+
+
+def test_decodes_without_charset(loader: PageLoader, mock: responses.RequestsMock) -> None:
+    mock.get(URL, body="<h1>Größe</h1>".encode(), content_type="text/html")
+    assert loader.get(URL) == "<h1>Größe</h1>"
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "error", "message"),
+    [
+        (202, WAF_CHALLENGE_PAGE, BotChallengeError, "answered .* with its bot protection"),
+        (200, WAF_CHALLENGE_PAGE, BotChallengeError, "with its bot protection"),
+        (503, BLOCKED_PAGE, BotChallengeError, "with its bot protection"),
+        (404, "<h1>Not found</h1>", NotFoundError, "does not exist"),
+    ],
+)
+def test_not_the_page(
+    loader: PageLoader,
+    mock: responses.RequestsMock,
+    failed_dir: Path,
+    status: int,
+    body: str,
+    error: type[Exception],
+    message: str,
+) -> None:
+    mock.get(URL, body=body, status=status, content_type=TEXT_HTML_UTF8)
+    with pytest.raises(error, match=message):
+        loader.load_page(URL, "search", title)
+    # Neither retried nor saved
+    assert len(mock.calls) == 1
+    assert not failed_dir.exists()
+
+
+def test_captcha_is_not_retried(loader: PageLoader, mock: responses.RequestsMock) -> None:
+    mock.get(URL, body=CAPTCHA_PAGE, content_type=TEXT_HTML_UTF8)
+
+    def parse(soup: BeautifulSoup, url: str) -> str:
+        if soup.select_one("#captchacharacters"):
+            raise CaptchaError("captcha")
+        return ""
+
+    with pytest.raises(CaptchaError):
+        loader.load_page(URL, "search", parse)
+    assert len(mock.calls) == 1
+
+
+def test_sign_in_redirect(loader: PageLoader, mock: responses.RequestsMock) -> None:
+    sign_in = f"{DE_BASE_URL}/ap/signin?openid.return_to=x"
+    mock.get(URL, status=302, headers={"Location": sign_in})
+    mock.get(sign_in, body="<form name='signIn'></form>", content_type=TEXT_HTML_UTF8)
+    with pytest.raises(SessionExpiredError, match=r"redirected .* to the sign-in page"):
+        loader.load_page(URL, "search", title)
+
+
+def test_retry(loader: PageLoader, mock: responses.RequestsMock, failed_dir: Path) -> None:
+    mock.get(URL, body="<p>broken</p>", content_type=TEXT_HTML_UTF8)
+    mock.get(URL, body="<h1>ok</h1>", content_type=TEXT_HTML_UTF8)
+    assert loader.load_page(URL, "search", title) == ("ok", [])
+    assert len(mock.calls) == 2
+    assert [path.name.endswith("_search_1.html") for path in failed_dir.iterdir()] == [True]
+
+
+def test_fails_twice(loader: PageLoader, mock: responses.RequestsMock, failed_dir: Path) -> None:
+    mock.get(URL, body="<p>broken</p>", content_type=TEXT_HTML_UTF8)
+    result, errors = loader.load_page(URL, "search", title)
+    assert result is None
+    assert len(errors) == 1
+    error = errors[0]
+    assert (error.url, error.message, error.selector) == (URL, "No title", "h1")
+    assert error.html_path is not None
+    assert Path(error.html_path).parent == failed_dir
+    assert Path(error.html_path).name.endswith("_search_2.html")
+    assert Path(error.html_path).read_text(encoding="utf-8") == "<p>broken</p>"
+
+
+def test_server_error_and_connection_error(loader: PageLoader, mock: responses.RequestsMock) -> None:
+    mock.get(URL, body="<p>error</p>", status=500, content_type=TEXT_HTML_UTF8)
+    mock.get(URL, body=RequestsConnectionError("connection refused"))
+    result, errors = loader.load_page(URL, "search", title)
+    assert result is None
+    # The page of the second attempt was not received, so it is not saved
+    assert errors[0].message.startswith(f"The page {URL} returned no response: connection refused.")
+    assert errors[0].html_path is None
+
+
+def test_server_error_message(loader: PageLoader, mock: responses.RequestsMock) -> None:
+    mock.get(URL, body="<p>error</p>", status=500, content_type=TEXT_HTML_UTF8)
+    result, errors = loader.load_page(URL, "search", title)
+    assert result is None
+    assert errors[0].message.startswith(f"The page {URL} returned 500.")
+    assert errors[0].selector is None
+    assert errors[0].html_path is None
+
+
+def test_failed_page_not_saved(tmp_path: Path, mock: responses.RequestsMock, caplog: pytest.LogCaptureFixture) -> None:
+    blocker = tmp_path / "file"
+    blocker.write_text("", encoding="utf-8")
+    loader = PageLoader(make_session(tmp_path), delay=0, retry_delay=0, failed_dir=str(blocker / "failed"))
+    mock.get(URL, body="<p>broken</p>", content_type=TEXT_HTML_UTF8)
+    result, errors = loader.load_page(URL, "search", title)
+    assert result is None
+    assert errors[0].html_path is None
+    assert "The page that could not be read was not saved" in caplog.text

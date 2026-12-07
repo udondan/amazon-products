@@ -1,0 +1,115 @@
+import json
+import re
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+import responses
+from amazonauth.conf import AmazonAuthConfig
+from amazonauth.session import AmazonSession
+from bs4 import BeautifulSoup
+
+from amazon_products.locales import get_locale
+from amazon_products.locales.base import ProductsLocale
+
+FIXTURES = Path(__file__).parent / "fixtures"
+HTML_PARSER = "html.parser"
+TEXT_HTML_UTF8 = "text/html;charset=UTF-8"
+
+DE_BASE_URL = "https://www.amazon.de"
+COM_BASE_URL = "https://www.amazon.com"
+#: The first results page of "usb c kabel" on amazon.de, 22 results of "over 20,000", with a next page.
+DE_SEARCH = "de/search.html"
+#: The second results page of "usb c kabel" on amazon.de.
+DE_SEARCH_PAGE_2 = "de/search-page-2.html"
+#: "usb c kabel" in the department computers, filtered by 4 stars & up and the brand Anker: 27 of 82 results.
+DE_SEARCH_FILTERED = "de/search-filtered.html"
+#: The first results page of "usb c cable" on amazon.com, anonymous from Germany, so the prices are in EUR.
+COM_SEARCH = "com/search.html"
+#: The values of the filters of :data:`DE_SEARCH`.
+DE_PRIME = "p_85:20943776031"
+DE_FOUR_STARS = "p_72:419117031"
+DE_ANKER = "p_123:3271"
+#: Any search results page of amazon.de or amazon.com.
+DE_SEARCH_URL = re.compile(re.escape(DE_BASE_URL) + r"/s\?.*")
+COM_SEARCH_URL = re.compile(re.escape(COM_BASE_URL) + r"/s\?.*")
+
+
+def read_fixture(name: str) -> str:
+    return (FIXTURES / name).read_text(encoding="utf-8")
+
+
+def soup_of(name: str) -> BeautifulSoup:
+    return BeautifulSoup(read_fixture(name), HTML_PARSER)
+
+
+#: The AWS WAF challenge as Amazon sends it with status 202, reduced to what identifies it.
+WAF_CHALLENGE_PAGE = """<!DOCTYPE html><html><head>
+<script type="text/javascript">
+window.gokuProps = {
+"key":"TEST",
+"iv":"TEST",
+"context":"TEST"
+};
+</script>
+<script src="https://0123456789ab.edge.sdk.awswaf.com/0123456789ab/0123456789ab/challenge.js"></script>
+</head><body><div id="challenge-container"></div></body></html>"""
+#: The page Amazon blocks robots with, sent with status 503.
+BLOCKED_PAGE = "<!DOCTYPE html><html><body><h4>Sorry! Something went wrong!</h4></body></html>"
+CAPTCHA_PAGE = """<html><body><form action="/errors/validateCaptcha">
+<input id="captchacharacters" name="field-keywords"></form></body></html>"""
+
+
+@pytest.fixture(scope="session")
+def de() -> ProductsLocale:
+    return get_locale("amazon.de")
+
+
+@pytest.fixture(scope="session")
+def com() -> ProductsLocale:
+    return get_locale("amazon.com")
+
+
+@pytest.fixture(autouse=True)
+def failed_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Save the pages that could not be read below ``tmp_path`` and send requests without waiting."""
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    monkeypatch.setattr("amazon_products.pages.time.sleep", lambda seconds: None)
+    return tmp_path / "cache" / "amazon-products" / "failed"
+
+
+@pytest.fixture
+def mock() -> Iterator[responses.RequestsMock]:
+    with responses.RequestsMock(assert_all_requests_are_fired=False) as mock:
+        yield mock
+
+
+def make_session(tmp_path: Path, domain: str = "amazon.de", logged_in: bool = True, debug: bool = False) -> Any:
+    """A session of amazon-auth that only uses files below ``tmp_path``."""
+    config = AmazonAuthConfig(
+        config_path=str(tmp_path / "config.yml"),
+        data={
+            "domain": domain,
+            "cookie_jar_path": str(tmp_path / "cookies.json"),
+            "output_dir": str(tmp_path / "output"),
+        },
+    )
+    if logged_in:
+        store_login_cookies(config)
+    return AmazonSession(config=config, debug=debug)
+
+
+def store_login_cookies(config: Any) -> None:
+    cookies = dict.fromkeys(config.constants.COOKIES_SET_WHEN_AUTHENTICATED, "test")
+    Path(config.cookie_jar_path).parent.mkdir(parents=True, exist_ok=True)
+    Path(config.cookie_jar_path).write_text(json.dumps(cookies), encoding="utf-8")
+
+
+def html_response(mock: responses.RequestsMock, url: str | re.Pattern[str], name: str, status: int = 200) -> None:
+    """Answer one request of ``url`` with a fixture."""
+    mock.get(url, body=read_fixture(name).encode(), content_type=TEXT_HTML_UTF8, status=status)
+
+
+def request_urls(mock: responses.RequestsMock) -> list[str]:
+    return [call.request.url or "" for call in mock.calls]
