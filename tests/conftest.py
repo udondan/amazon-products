@@ -40,6 +40,23 @@ DE_PRODUCT_DEAL = "de/product-deal.html"
 COM_PRODUCT = "com/product.html"
 #: A cable on amazon.com that cannot be shipped to Germany: no price and no offer.
 COM_PRODUCT_UNAVAILABLE = "com/product-unavailable.html"
+#: The offers of :data:`DE_PRODUCT`: the featured one of AnkerDirect DE and three others, with Prime.
+DE_OFFERS = "de/offers.html"
+#: The profile of AnkerDirect DE on amazon.de, with its legal information and five ratings.
+DE_SELLER = "de/seller.html"
+DE_SELLER_ID = "A2PGPJL0BBLHLX"
+#: The first page of the offers of a book on amazon.com, anonymous from Germany: the featured one and 10 of 51.
+COM_OFFERS = "com/offers.html"
+COM_OFFERS_ASIN = "0735211299"
+#: The second page of :data:`COM_OFFERS`: 10 offers, an empty featured offer and no total.
+COM_OFFERS_PAGE_2 = "com/offers-page-2.html"
+#: :data:`COM_OFFERS` filtered by the condition "Used - Like New": the featured offer and all 8.
+COM_OFFERS_FILTERED = "com/offers-filtered.html"
+#: The offers of :data:`COM_PRODUCT_UNAVAILABLE`: none, and no featured offer.
+COM_OFFERS_NONE = "com/offers-none.html"
+#: The profile of AnkerDirect on amazon.com, with a rating that Amazon struck out.
+COM_SELLER = "com/seller.html"
+COM_SELLER_ID = "A294P4X9EWVXLJ"
 #: The values of the filters of :data:`DE_SEARCH`.
 DE_PRIME = "p_85:20943776031"
 DE_FOUR_STARS = "p_72:419117031"

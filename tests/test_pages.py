@@ -53,6 +53,10 @@ def test_default_failed_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
         f"{DE_BASE_URL}/s?i=computers&k=kabel",
         f"{DE_BASE_URL}/dp/B0DXDTX47W",
         f"{DE_BASE_URL}/-/en/Anker-Cable/dp/B0DXDTX47W/ref=sr_1_1?th=1",
+        f"{DE_BASE_URL}/gp/product/ajax/aodAjaxMain?asin=B0DXDTX47W&pageno=1",
+        f"{DE_BASE_URL}/gp/product/ajax/aodAjaxMain?pageno=2&asin=0735211299&filters=%7B%22all%22%3Atrue%7D",
+        f"{DE_BASE_URL}/sp?seller=A2PGPJL0BBLHLX",
+        f"{DE_BASE_URL}/sp?ie=UTF8&seller=A2PGPJL0BBLHLX&asin=B0DXDTX47W",
     ],
 )
 def test_read_only_urls(loader: PageLoader, mock: responses.RequestsMock, url: str) -> None:
@@ -74,6 +78,14 @@ def test_read_only_urls(loader: PageLoader, mock: responses.RequestsMock, url: s
         f"{DE_BASE_URL}/dp/B0DXDTX47",
         f"{DE_BASE_URL}/a/b/c/d/dp/B0DXDTX47W",
         f"{DE_BASE_URL}/dp/B0DXDTX47W#reviews",
+        f"{DE_BASE_URL}/gp/product/ajax/aodAjaxMain?pageno=1",
+        f"{DE_BASE_URL}/gp/product/ajax/aodAjaxMain?asin=B0DXDTX47",
+        f"{DE_BASE_URL}/gp/product/ajax/aodAjaxMain?xasin=B0DXDTX47W",
+        f"{DE_BASE_URL}/gp/product/ajax/aodAjaxMain?asin=B0DXDTX47W#offers",
+        f"{DE_BASE_URL}/sp?seller=",
+        f"{DE_BASE_URL}/sp?sellers=A2PGPJL0BBLHLX",
+        f"{DE_BASE_URL}/sp/x?seller=A2PGPJL0BBLHLX",
+        f"{DE_BASE_URL}/gp/aag/main?seller=A2PGPJL0BBLHLX",
     ],
 )
 def test_refuses_other_urls(loader: PageLoader, mock: responses.RequestsMock, url: str) -> None:

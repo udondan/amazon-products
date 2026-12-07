@@ -102,6 +102,26 @@ def test_texts(de: ProductsLocale) -> None:
     assert not de.is_condition("Used", Condition.NEW)
 
 
+def test_seller_texts(de: ProductsLocale) -> None:
+    assert de.parse_stars(" 4.9 ") == Decimal("4.9")
+    assert de.parse_stars("4,5") == Decimal("4.5")
+    assert de.parse_stars("5") == Decimal(5)
+    assert de.parse_stars("4.9 out of 5") is None
+    assert de.parse_stars(None) is None
+    assert de.parse_positive("(206117 ratings) 99% positive over last 12 months") == (99, "last 12 months")
+    assert de.parse_positive("96% positive over lifetime") == (96, "lifetime")
+    assert de.parse_positive("99% positive in the last 12 months (10217 ratings)") == (99, "last 12 months")
+    assert de.parse_positive("Just launched") is None
+    assert de.parse_positive(None) is None
+    assert de.is_free(" FREE ")
+    assert not de.is_free("€3.99")
+    assert not de.is_free(None)
+    assert de.parse_feedback_byline("By  Customer 1 on 7 December 2026.") == ("Customer 1", datetime.date(2026, 12, 7))
+    assert de.parse_feedback_byline("By A. B. on December 7, 2026") == ("A. B.", datetime.date(2026, 12, 7))
+    assert de.parse_feedback_byline("Anonymous") == (None, None)
+    assert de.parse_feedback_byline(None) == (None, None)
+
+
 def test_product_texts(de: ProductsLocale) -> None:
     assert de.parse_histogram_row("90 percent of reviews have 5 stars") == (5, 90)
     assert de.parse_histogram_row("0 percent of reviews have 1 star") == (1, 0)

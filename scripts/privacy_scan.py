@@ -31,6 +31,7 @@ FAKE_VALUES = {
     "kunde@example.com",
     "A1B2C3D4E5F6G7",
     "000-0000000-0000000",
+    "+00 000000000",
 }
 #: Public IDs that look like customer IDs: the marketplace IDs of the Amazon sites and Amazon EU as a seller
 PUBLIC_IDS = {

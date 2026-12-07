@@ -53,5 +53,9 @@ class EnglishProductsLocale(ProductsLocale):
         "December",
     ]
 
+    POSITIVE_RE = re.compile(r"(?P<percent>\d+)% positive (?:over|in) (?:the )?(?P<period>[^()]*[^()\s])\s*(?:\(|$)")
+    FREE_TEXTS: ClassVar[list[str]] = ["free"]
+    FEEDBACK_BYLINE_RE = re.compile(r"By (?P<author>.+) on (?P<date>.*[^.])\.?")
+
     AMOUNT_RE = re.compile(r"(-?(?:\d{1,3}(?:,\d{3})+|\d+))(?:\.(\d{1,2}))?")
     THOUSANDS_SEPARATOR = ","

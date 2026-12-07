@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Reduce raw search results and product pages to test fixtures without personal data.
+"""Reduce raw search results, product, offers and seller pages to test fixtures without personal data.
 
 A raw page, e.g. from ``amazon-products --debug``, holds the name and address of a signed-in customer, the products
 they bought, session tokens and tracking IDs. Instead of replacing those, this script builds a new page from the parts
@@ -14,6 +14,11 @@ the parser reads, and leaves out everything else. Of a search results page:
 Of a product page (one with ``#productTitle``): the parts of :data:`PRODUCT_PARTS`, i.e. title, brand, categories,
 prices, the buy box without the delivery address, ratings, features, details, variations, images and the reviews.
 The names of the reviewers are replaced by ``Reviewer 1``, ``Reviewer 2`` and so on, their profile links dropped.
+
+Of a page of all offers (one with ``#aod-container``): the title, the offer count and the offers, without the hidden
+fields of the add-to-cart buttons. Of the profile of a seller (one with ``#seller-name``): the parts of
+:data:`SELLER_PARTS`. The names in the feedback bylines are replaced by ``Customer 1``, ``Customer 2`` and so on,
+and e-mail addresses and phone numbers, which may be those of a person, by placeholders.
 
 Scripts, styles, comments and all attributes the parser does not read are dropped. Links keep their path without
 the product name and only the query parameters the parser reads (``k``, ``i``, ``rh``, ``s``, ``page``, ``node``,
@@ -34,10 +39,10 @@ import json
 import re
 import sys
 from pathlib import Path
-from urllib.parse import parse_qsl, urlencode, urlsplit
 
-from bs4 import BeautifulSoup, Comment, Tag
-from privacy_scan import report
+from bs4 import BeautifulSoup, Tag
+from fixture_clean import clean
+from privacy_scan import CHECKS, report
 
 from amazon_products.parse import selectors
 
@@ -50,29 +55,6 @@ PARTS = [
     selectors.FILTERS,
     "[data-component-type='s-result-info-bar']",
 ]
-#: Attributes the parser reads, or that tell what an element is
-KEEP_ATTRIBUTES = {
-    "id",
-    "class",
-    "href",
-    "src",
-    "value",
-    "type",
-    "checked",
-    "role",
-    "aria-label",
-    "aria-current",
-    "data-asin",
-    "data-component-type",
-    "data-cy",
-    "data-a-strike",
-    "data-hook",
-    "data-old-hires",
-    "data-initiallyselected",
-    "data-initiallyunavailable",
-    "aria-hidden",
-    "alt",
-}
 #: The parts of a product page the parser reads, in the order they are written. A part within one written before
 #: is not found again, it moved with that one.
 PRODUCT_PARTS = [
@@ -108,16 +90,27 @@ PRODUCT_PARTS = [
 ]
 #: Parts of a product page of which there are several
 PRODUCT_LISTS = [selectors.PRODUCT_VARIATIONS, selectors.PRODUCT_REVIEW]
-#: Badges of products the customer bought
-PERSONAL = ["[id$='-past-purchased']"]
+#: The parts of a page of offers the parser reads, besides the offers
+OFFERS_PARTS = [selectors.OFFERS_TITLE, selectors.OFFERS_TOTAL]
+#: The parts of the profile of a seller the parser reads
+SELLER_PARTS = [
+    selectors.SELLER_NAME,
+    selectors.SELLER_SUMMARY,
+    *selectors.SELLER_RATINGS.values(),
+    "#seller-feedback-summary-histogram",
+    selectors.SELLER_PHONE,
+    "#page-section-detail-seller-info",
+    "#feedback-table",
+]
+#: The name of the customer in the byline of a rating of a seller, e.g. "By Jane on December 7, 2026."
+FEEDBACK_AUTHOR_RE = re.compile(r"^(\s*By\s+).+?(\s+on\s+)")
+#: The contacts of a seller, which may be those of a person, and the placeholders they are replaced by
+SELLER_CONTACTS = [
+    (dict(CHECKS)["e-mail address"], "seller@example.com"),
+    (dict(CHECKS)["phone number"], "+00 000000000"),
+]
 #: The pictures of reviewers
 REVIEWER_AVATARS = ".a-profile-avatar"
-#: Query parameters the parser reads, all others are tracking values
-KEEP_PARAMETERS = {"k", "i", "rh", "s", "page", "node", "seller"}
-#: The language and product name before /dp/ in a product link, e.g. "/-/en/Product-Name/dp/B0..."
-LINK_TITLE_RE = re.compile(r"^/.*?/(?=dp/)")
-#: The tracking part of a path
-REF_RE = re.compile(r"/ref=[^/?]*")
 
 
 def extract(html: str) -> str:
@@ -128,6 +121,12 @@ def extract(html: str) -> str:
         raise ValueError("The new page has no body")
     if raw.select_one(selectors.PRODUCT_TITLE) is not None:
         extract_product(raw, body)
+        return page.decode(formatter="html5")
+    if raw.select_one(selectors.OFFERS_CONTAINER) is not None:
+        extract_offers(raw, body)
+        return page.decode(formatter="html5")
+    if raw.select_one(selectors.SELLER_NAME) is not None:
+        extract_seller(raw, body)
         return page.decode(formatter="html5")
     for selector in PARTS:
         if (part := raw.select_one(selector)) is not None:
@@ -151,6 +150,30 @@ def extract_product(raw: BeautifulSoup, body: Tag) -> None:
     anonymize_reviewers(body)
 
 
+def extract_offers(raw: BeautifulSoup, body: Tag) -> None:
+    container = Tag(name="div", attrs={"id": selectors.OFFERS_CONTAINER.removeprefix("#")})
+    for selector in OFFERS_PARTS:
+        if (part := raw.select_one(selector)) is not None:
+            container.append(clean(part))
+    for offer in raw.select(selectors.OFFERS):
+        container.append(clean(offer))
+    body.append(container)
+
+
+def extract_seller(raw: BeautifulSoup, body: Tag) -> None:
+    for selector in SELLER_PARTS:
+        if (part := raw.select_one(selector)) is not None:
+            body.append(clean(part))
+    for number, byline in enumerate(body.select(selectors.SELLER_FEEDBACK_AUTHOR), 1):
+        byline.string = FEEDBACK_AUTHOR_RE.sub(rf"\g<1>Customer {number}\g<2>", byline.get_text(" ", strip=True))
+    for text in body.find_all(string=True):
+        replaced = str(text)
+        for pattern, placeholder in SELLER_CONTACTS:
+            replaced = pattern.sub(placeholder, replaced)
+        if replaced != text:
+            text.replace_with(replaced)
+
+
 def anonymize_reviewers(body: Tag) -> None:
     """Replace the names of reviewers by placeholders, and drop their pictures and the links to their profiles."""
     for tag in body.select(REVIEWER_AVATARS):
@@ -160,46 +183,6 @@ def anonymize_reviewers(body: Tag) -> None:
             name.string = f"Reviewer {number}"
         for link in review.select("a[href*='/profile/'], a[href*='amzn1.account']"):
             del link["href"]
-
-
-def clean(part: Tag) -> Tag:
-    remove_unread(part)
-    for tag in [part, *part.find_all(True)]:
-        clean_attributes(tag)
-    return part
-
-
-def remove_unread(part: Tag) -> None:
-    """Remove personal badges, scripts and the like, hidden inputs and comments."""
-    for selector in PERSONAL:
-        for tag in part.select(selector):
-            tag.decompose()
-    for tag in part.find_all(["script", "style", "noscript", "svg", "iframe", "link", "meta", "form"]):
-        tag.decompose()
-    # The hidden fields of the add-to-cart buttons hold merchant and offer IDs
-    for tag in part.find_all("input", attrs={"type": lambda t: t != "checkbox"}):
-        tag.decompose()
-    for comment in part.find_all(string=lambda s: isinstance(s, Comment)):
-        comment.extract()
-
-
-def clean_attributes(tag: Tag) -> None:
-    """Keep only the attributes the parser reads, and links without tracking values."""
-    for name in [name for name in tag.attrs if name not in KEEP_ATTRIBUTES]:
-        del tag[name]
-    if tag.name != "img" and "src" in tag.attrs:
-        del tag["src"]
-    if tag.name != "option" and "value" in tag.attrs:
-        del tag["value"]
-    if isinstance(href := tag.get("href"), str):
-        tag["href"] = clean_link(href)
-
-
-def clean_link(href: str) -> str:
-    url = urlsplit(href)
-    path = REF_RE.sub("", LINK_TITLE_RE.sub("/", url.path))
-    query = urlencode([(key, value) for key, value in parse_qsl(url.query) if key in KEEP_PARAMETERS])
-    return f"{path}?{query}" if query else path
 
 
 def cookie_values() -> set[str]:

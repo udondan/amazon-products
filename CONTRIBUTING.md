@@ -97,7 +97,7 @@ creates the releases and the changelog from these commits, and a release is publ
 
 ## Fixtures
 
-The fixtures are search results pages and product pages, reduced to what the parser reads. They come from real pages in three steps.
+The fixtures are search results pages, product pages, pages of offers and seller profiles, reduced to what the parser reads. They come from real pages in three steps.
 The examples use `amazon.de`; replace it with your site and `de` with the part after `amazon.`, e.g. `co.uk`.
 
 > [!WARNING]
@@ -112,7 +112,8 @@ uv run amazon-products --domain amazon.de --debug --output-dir raw search "usb c
 
 This writes every loaded page to the new directory `raw`, as `s_0.html`, `s_1.html` and so on, in the order they were
 loaded. Some sites need a signed-in session (`login`), see [README.md](README.md#sign-in). Always capture into a new,
-empty directory. A product page (`product B0DXDTX47W`) is written as `B0DXDTX47W_0.html`.
+empty directory. A product page (`product B0DXDTX47W`) is written as `B0DXDTX47W_0.html`, the pages of `offers` as
+`aodAjaxMain_0.html`, `aodAjaxMain_1.html` and so on, and a seller profile (`seller A2PGPJL0BBLHLX`) as `sp_0.html`.
 
 ### 2. Extract the fixtures
 
@@ -126,7 +127,10 @@ result count, the results and the link to the next page. It leaves out everythin
 with your name and address, the "Purchased …" badges, hidden inputs, tracking parameters of links and all attributes
 the parser does not read. Of a product page it keeps the parts listed in `PRODUCT_PARTS`, without the delivery
 address, and replaces the names of the reviewers by `Reviewer 1`, `Reviewer 2` and so on, without their pictures
-and profile links.
+and profile links. Of a page of offers it keeps the title, the offer count and the offers. Of a seller profile it
+keeps the parts listed in `SELLER_PARTS`, replaces the names in the feedback by `Customer 1`, `Customer 2` and so
+on, and e-mail addresses and phone numbers, which may be those of a person, by placeholders. The seller IDs in the
+links stay, the scan warns about them as possible customer IDs; they are public.
 
 Afterwards it checks every page against the values of your cookie jars (`~/.config/amazonorders/cookies*.json`) and
 refuses to write a page that holds one. It then runs `scripts/privacy_scan.py`, which prints a `WARN` line for text

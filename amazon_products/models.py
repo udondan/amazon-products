@@ -304,3 +304,134 @@ class Product:
     images: list[str] = field(default_factory=list)
     #: The reviews shown on the product page.
     reviews: list[ProductReview] = field(default_factory=list)
+
+
+class OfferFilter(Enum):
+    """The filters of the offers of a product, by their ID on Amazon's page of all offers."""
+
+    NEW = "new"
+    USED = "used"
+    USED_LIKE_NEW = "usedLikeNew"
+    USED_VERY_GOOD = "usedVeryGood"
+    USED_GOOD = "usedGood"
+    USED_ACCEPTABLE = "usedAcceptable"
+    COLLECTIBLE = "collectible"
+    PRIME = "primeEligible"
+    FREE_SHIPPING = "freeShipping"
+
+
+@dataclass
+class Offer:
+    """An offer of a product by one seller."""
+
+    price: Money | None = None
+    #: The crossed-out price, e.g. the ``List Price`` of a used book.
+    list_price: Money | None = None
+    unit_price: Money | None = None
+    #: The unit of :attr:`unit_price`, e.g. ``count``.
+    unit: str | None = None
+    #: The cost of the delivery, zero if it is free (maybe only above a minimum order, see :attr:`delivery`).
+    shipping: Money | None = None
+    #: As the page names it, e.g. ``New`` or ``Used - Very Good``.
+    condition: str | None = None
+    #: The seller's description of the condition of a used item.
+    condition_comment: str | None = None
+    seller_name: str | None = None
+    #: The ID of the seller's profile, for ``seller``. ``None`` if the page links none, e.g. for Amazon.
+    seller_id: str | None = None
+    #: The seller's average rating in stars, 1 to 5.
+    seller_rating: Decimal | None = None
+    seller_rating_count: int | None = None
+    #: The share of positive ratings in percent, see :attr:`seller_positive_period`.
+    seller_positive_percent: int | None = None
+    #: The period of :attr:`seller_positive_percent`, e.g. ``last 12 months`` or ``lifetime``.
+    seller_positive_period: str | None = None
+    ships_from: str | None = None
+    #: The delivery promise, e.g. ``FREE delivery Tomorrow, 8 December``.
+    delivery: str | None = None
+    prime: bool = False
+    #: Further savings, e.g. ``Buy 4, save 5%``.
+    promotions: list[str] = field(default_factory=list)
+    #: The featured offer, which Amazon shows on top of the others, whatever the filters.
+    featured: bool = False
+
+
+@dataclass
+class OffersPage:
+    """One page of the offers of a product, see :class:`ProductOffers`."""
+
+    url: str
+    title: str | None
+    offers: list[Offer]
+    #: The number of offers that match the filters, without the featured one. Only the first page states it.
+    total_offers: int | None
+
+
+@dataclass
+class ProductOffers:
+    """The offers of a product, from Amazon's page of all offers."""
+
+    asin: str
+    url: str
+    title: str | None = None
+    filters: list[OfferFilter] = field(default_factory=list)
+    offers: list[Offer] = field(default_factory=list)
+    #: The number of offers that match the filters, without the featured one, as the first page states it.
+    total_offers: int | None = None
+    #: The number of pages loaded.
+    pages: int = 0
+    #: Pages after the first that could not be loaded or read, so :attr:`offers` is incomplete.
+    parse_errors: list[ParseError] = field(default_factory=list)
+
+
+@dataclass
+class SellerRating:
+    """The rating of a seller over one period."""
+
+    #: E.g. ``1 month``, ``12 months`` or ``Lifetime``.
+    period: str
+    #: Average rating in stars, 1 to 5.
+    rating: Decimal | None = None
+    count: int | None = None
+
+
+@dataclass
+class SellerFeedback:
+    """A customer's rating of a seller."""
+
+    #: Stars, 1 to 5.
+    rating: int | None = None
+    text: str | None = None
+    #: The name the customer shows publicly.
+    author: str | None = None
+    date: datetime.date | None = None
+    #: Amazon's note on the rating, e.g. that it struck it out because Amazon fulfilled the order.
+    amazon_message: str | None = None
+    #: The seller's answer.
+    response: str | None = None
+
+
+@dataclass
+class Seller:
+    """The profile of a seller (``/sp?seller=ID``)."""
+
+    id: str
+    url: str
+    name: str
+    #: The average rating in stars of the last 12 months, see :attr:`ratings` for other periods.
+    rating: Decimal | None = None
+    #: The share of positive ratings of the last 12 months in percent.
+    positive_percent: int | None = None
+    #: The number of ratings of the last 12 months.
+    rating_count: int | None = None
+    #: The average ratings over the periods the page shows, the shortest first.
+    ratings: list[SellerRating] = field(default_factory=list)
+    #: The share of the ratings in percent by stars, e.g. ``{5: 94, 4: 5, 3: 0, 2: 0, 1: 1}``.
+    rating_histogram: dict[int, int] = field(default_factory=dict)
+    customer_service_phone: str | None = None
+    #: The seller's legal information as the page lists it, e.g. ``{"Business Name": "Example Ltd"}``.
+    business_details: dict[str, str] = field(default_factory=dict)
+    #: The lines of the business address.
+    business_address: list[str] = field(default_factory=list)
+    #: The latest ratings of customers that the page shows.
+    feedback: list[SellerFeedback] = field(default_factory=list)

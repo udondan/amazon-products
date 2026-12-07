@@ -24,11 +24,11 @@ On top of that:
 
 ## Architecture
 
-The package searches Amazon (English pages only) and outputs the results and the filters of the results page, and
-the details of products, as JSON or text. Login and the session come from the `amazon-auth` dependency.
+The package searches Amazon (English pages only) and outputs the results and the filters of the results page, the
+details of products, all offers of a product and the profiles of sellers, as JSON or text. Login and the session come from the `amazon-auth` dependency.
 
 - `cli.py`: click group, entry point `amazon-products`. `login`, `logout` and `check-session` are amazon-auth's
-  commands, re-exported. `search`, `filters` and `product` build a `ProductsClient`. `_Group` turns the errors into messages
+  commands, re-exported. `search`, `filters`, `product`, `offers` and `seller` build a `ProductsClient`. `_Group` turns the errors into messages
   with hints (sign in, wait).
 - `pages.py` → `PageLoader`: all HTTP. It checks every URL and redirect against the read-only allow-list, waits `delay` (plus up to
   half of it at random) between requests, sends the headers of a navigation within the site, detects the bot
@@ -37,19 +37,24 @@ the details of products, as JSON or text. Login and the session come from the `a
 - `client.py` → `ProductsClient`. `search()` resolves the named filters of the `SearchQuery` (`_refinements`: up to
   `MAX_RESOLVE_ROUNDS` loads of the first results page, a brand falls back to `p_89:<name>`, and then all brands do),
   then loads the pages. Only a failure of the first page is fatal. `product()` takes an ASIN or a product URL of the
-  session's site (`asin_of`) and always loads `/dp/<ASIN>`.
+  session's site (`asin_of`) and always loads `/dp/<ASIN>`. `offers()` loads the pages of all offers
+  (`/gp/product/ajax/aodAjaxMain?asin=…&pageno=N`, filters as compact JSON in `filters`) until the page limit, an
+  empty page or the stated total; the total leaves out the featured offer, which is dropped when filters are set.
+  `seller()` takes a seller ID or a URL of the site with `seller=` (`seller_id_of`) and loads `/sp?seller=<ID>`.
 - `query.py`: the search URL (`k`, `i`, `rh`, `s`, `page`), the fixed `rh` values (node, price, sellers, raw values)
   and the lookup of named filters in the filter groups of a page.
 - `parse/`: pure functions from HTML to models, with no requests. All CSS selectors are in `parse/selectors.py`.
   `parse/product.py` (with `details.py` and `reviews.py`) reads texts as a screen reader does (`spoken_text_of`),
-  which leaves out the doubled on-screen prices, popovers and hidden elements.
+  which leaves out the doubled on-screen prices, popovers and hidden elements. `parse/offers.py` reads a page of
+  offers, `parse/seller.py` a seller profile.
 - `locales/`: texts and number formats of the English pages (`en.py`, built on `base.py`), and the currency per site
   (`SITE_CURRENCIES`). One locale serves every site with English pages.
 - `models.py` holds the dataclasses. `serialize.py` turns them into JSON (amounts as decimal strings). `text.py` does
-  the plain-text output, `product_text.py` that of a product.
+  the plain-text output, `product_text.py` that of a product, `seller_text.py` that of offers and
+  sellers.
 
 Error model: a failure of the first results page, an unresolved filter, the bot protection, a captcha and an expired
-session are fatal (exit 1). A later results page that fails twice, or does not exist (404, not retried), ends the
-search with a `ParseError` in `parse_errors` (exit 2, partial result). A received page is saved to
-`~/.cache/amazon-products/failed/`. For `product`, any failure of its page is fatal, and a missing product
-raises `NotFoundError`.
+session are fatal (exit 1). A later results page or page of offers that fails twice, or does not exist (404, not
+retried), ends the search or the offers with a `ParseError` in `parse_errors` (exit 2, partial result). A received page is saved to
+`~/.cache/amazon-products/failed/`. For `product` and `seller`, any failure of the page is fatal, and a
+missing product or seller raises `NotFoundError`.

@@ -16,8 +16,9 @@ from amazonauth.session import AmazonSession
 
 from amazon_products.client import ProductsClient
 from amazon_products.exceptions import BotChallengeError, ProductsError, SessionExpiredError
-from amazon_products.models import Condition, SearchQuery, Sort
+from amazon_products.models import Condition, OfferFilter, ParseError, SearchQuery, Sort
 from amazon_products.product_text import format_product
+from amazon_products.seller_text import format_offers, format_seller
 from amazon_products.serialize import to_json
 from amazon_products.text import format_filters, format_search_result
 
@@ -31,6 +32,17 @@ SORTS = {
     "rating": Sort.RATING,
     "newest": Sort.NEWEST,
     "bestsellers": Sort.BESTSELLERS,
+}
+
+#: The conditions of offers, as ``offers --condition`` takes them.
+OFFER_CONDITIONS = {
+    "new": OfferFilter.NEW,
+    "used": OfferFilter.USED,
+    "like-new": OfferFilter.USED_LIKE_NEW,
+    "very-good": OfferFilter.USED_VERY_GOOD,
+    "good": OfferFilter.USED_GOOD,
+    "acceptable": OfferFilter.USED_ACCEPTABLE,
+    "collectible": OfferFilter.COLLECTIBLE,
 }
 
 #: Exit status if some pages could not be read, so the result is incomplete.
@@ -197,8 +209,13 @@ def search(ctx: click.Context, /, as_json: bool, **options: Any) -> None:
     paging = {name: options.pop(name) for name in ("pages", "max_results", "exclude_sponsored")}
     result = _client(ctx).search(_query(options), **paging)
     click.echo(to_json(result) if as_json else format_search_result(result))
-    if result.parse_errors:
-        for error in result.parse_errors:
+    _exit_if_partial(ctx, result.parse_errors)
+
+
+def _exit_if_partial(ctx: click.Context, errors: list[ParseError]) -> None:
+    """Report the pages that could not be read, and exit with :data:`EXIT_PARTIAL` if there are any."""
+    if errors:
+        for error in errors:
             saved = f", page saved to {error.html_path}" if error.html_path else ""
             click.echo(f"Error: {error.message} (page: {error.url}){saved}", err=True)
         click.echo("The result is incomplete, see parse_errors.", err=True)
@@ -223,3 +240,42 @@ def product(ctx: click.Context, asin_or_url: str, as_json: bool) -> None:
     """Show the details of a product, by its ASIN or the URL of its page."""
     result = _client(ctx).product(asin_or_url)
     click.echo(to_json(result) if as_json else format_product(result))
+
+
+@cli.command()
+@click.argument("asin_or_url", metavar="ASIN_OR_URL")
+@click.option(
+    "--condition",
+    "conditions",
+    multiple=True,
+    type=click.Choice(list(OFFER_CONDITIONS)),
+    help="Only offers in this condition. Repeatable: any of.",
+)
+@click.option("--prime", is_flag=True, default=False, help="Only offers with Prime delivery.")
+@click.option("--free-shipping", is_flag=True, default=False, help="Only offers with free delivery.")
+@click.option("--pages", type=click.IntRange(min=1), default=1, show_default=True, help="The most pages to load.")
+@click.option("--json", "as_json", is_flag=True, default=False, help="Print JSON.")
+@click.pass_context
+def offers(ctx: click.Context, /, asin_or_url: str, as_json: bool, **options: Any) -> None:
+    """List the offers of a product by all sellers, by its ASIN or the URL of its page.
+
+    With filters, the featured offer is left out, as Amazon shows it whatever the filters.
+    """
+    chosen = [OFFER_CONDITIONS[condition] for condition in options["conditions"]]
+    if options["prime"]:
+        chosen.append(OfferFilter.PRIME)
+    if options["free_shipping"]:
+        chosen.append(OfferFilter.FREE_SHIPPING)
+    result = _client(ctx).offers(asin_or_url, filters=chosen, pages=options["pages"])
+    click.echo(to_json(result) if as_json else format_offers(result))
+    _exit_if_partial(ctx, result.parse_errors)
+
+
+@cli.command()
+@click.argument("seller_id_or_url", metavar="ID_OR_URL")
+@click.option("--json", "as_json", is_flag=True, default=False, help="Print JSON.")
+@click.pass_context
+def seller(ctx: click.Context, seller_id_or_url: str, as_json: bool) -> None:
+    """Show the profile of a seller: ratings, business details and the latest feedback, by its ID or a URL with it."""
+    result = _client(ctx).seller(seller_id_or_url)
+    click.echo(to_json(result) if as_json else format_seller(result))

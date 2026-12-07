@@ -1,9 +1,11 @@
 """The client of the library: search Amazon, read its filters and the details of products."""
 
+import json
 import logging
 import re
+from collections.abc import Iterable
 from functools import partial
-from urllib.parse import urlparse
+from urllib.parse import ParseResult, parse_qs, urlencode, urlparse
 
 from amazonauth.session import AmazonSession
 from bs4 import BeautifulSoup
@@ -13,18 +15,24 @@ from amazon_products.exceptions import NotFoundError, ProductsError
 from amazon_products.locales import get_locale
 from amazon_products.models import (
     FilterGroup,
+    OfferFilter,
+    OffersPage,
     ParseError,
     Product,
+    ProductOffers,
     SearchFilters,
     SearchPage,
     SearchQuery,
     SearchResult,
     SearchResultItem,
+    Seller,
 )
 from amazon_products.pages import PageLoader
 from amazon_products.parse.filters import parse_categories, parse_sorts
+from amazon_products.parse.offers import parse_offers_page
 from amazon_products.parse.product import parse_product_page
 from amazon_products.parse.search import ASIN, parse_search_page
+from amazon_products.parse.seller import parse_seller_page
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +41,8 @@ logger = logging.getLogger(__name__)
 MAX_RESOLVE_ROUNDS = 3
 #: The ASIN in the path of a product's URL, e.g. ``/Anker-Cable/dp/B0DXDTX47W/ref=sr_1_1``.
 PRODUCT_PATH_ASIN = re.compile(r"/(?:dp|gp/product|gp/aw/d)/(?P<asin>[A-Z0-9]{10})(?:[/?]|$)")
+#: The ID of a seller, e.g. ``A2PGPJL0BBLHLX``.
+SELLER_ID = re.compile(r"A[A-Z0-9]{5,19}")
 
 
 class ProductsClient:
@@ -141,6 +151,70 @@ class ProductsClient:
             raise self._first_page_error(errors)
         return product
 
+    def offers(self, asin_or_url: str, filters: Iterable[OfferFilter] = (), pages: int = 1) -> ProductOffers:
+        """The offers of a product, by its ASIN or the URL of its page on the session's site.
+
+        Amazon lists ten offers on a page, the cheapest first, and the featured offer on top of the first.
+
+        :param filters: Only the offers that match all of them. Conditions are alternatives, e.g.
+            :attr:`~OfferFilter.NEW` and :attr:`~OfferFilter.USED_LIKE_NEW`. With filters, the featured offer is
+            left out, as Amazon shows it whatever the filters.
+        :param pages: The most pages of offers to load.
+        :raises ProductsError: If the value is no ASIN or product URL of the site, or the first page cannot be
+            loaded or read. Later pages that cannot be read are listed in :attr:`ProductOffers.parse_errors`.
+        """
+        if pages < 1:
+            raise ProductsError("At least one page of offers must be loaded.")
+        asin = self.asin_of(asin_or_url)
+        filters = list(dict.fromkeys(filters))
+        first, errors = self._load_offers_page(self._offers_url(asin, filters, 1), 1)
+        if first is None:
+            raise self._first_page_error(errors)
+        result = ProductOffers(
+            asin=asin, url=first.url, title=first.title, filters=filters, total_offers=first.total_offers
+        )
+        page: OffersPage | None = first
+        while page is not None:
+            result.pages += 1
+            result.offers.extend(offer for offer in page.offers if not (filters and offer.featured))
+            listed = sum(1 for offer in result.offers if not offer.featured)
+            if result.pages >= pages or not page.offers or listed >= (result.total_offers or 0):
+                break
+            number = result.pages + 1
+            page, page_errors = self._load_later_offers_page(self._offers_url(asin, filters, number), number)
+            result.parse_errors.extend(page_errors)
+        return result
+
+    def seller(self, seller_id_or_url: str) -> Seller:
+        """The profile of a seller, by its ID or a URL of the session's site with its ID, e.g. of its profile.
+
+        :raises ProductsError: If the value is no seller ID or such URL, or the page cannot be loaded or read.
+            :class:`~amazon_products.exceptions.NotFoundError` if the seller does not exist.
+        """
+        seller_id = self.seller_id_of(seller_id_or_url)
+        url = f"{self.base_url}/sp?{urlencode({'seller': seller_id})}"
+
+        def parse(soup: BeautifulSoup, url: str) -> Seller:
+            return parse_seller_page(soup, url, seller_id, self.locale)
+
+        seller, errors = self.loader.load_page(url, "seller", parse)
+        if seller is None:
+            raise self._first_page_error(errors)
+        return seller
+
+    def seller_id_of(self, seller_id_or_url: str) -> str:
+        """The ID of a seller, given as ID or as a URL of the session's site with the ID, e.g. of its profile.
+
+        :raises ProductsError: If the value is neither.
+        """
+        value = seller_id_or_url.strip()
+        if SELLER_ID.fullmatch(value):
+            return value
+        seller_id = parse_qs(self._site_url(value, "seller ID or URL").query).get("seller", [""])[0]
+        if not SELLER_ID.fullmatch(seller_id):
+            raise ProductsError(f"{seller_id_or_url!r} is no seller ID or URL.")
+        return seller_id
+
     def asin_of(self, asin_or_url: str) -> str:
         """The ASIN of a product, given as ASIN or as the URL of its page on the session's site.
 
@@ -149,15 +223,43 @@ class ProductsClient:
         value = asin_or_url.strip()
         if ASIN.fullmatch(value.upper()):
             return value.upper()
-        parsed = urlparse(value)
-        if parsed.scheme not in ("http", "https") or not parsed.netloc:
-            raise ProductsError(f"{asin_or_url!r} is no ASIN or product URL.")
-        if parsed.netloc != urlparse(self.base_url).netloc:
-            raise ProductsError(f"{asin_or_url!r} is not a page of {self.base_url}, the site of the session.")
-        match = PRODUCT_PATH_ASIN.search(parsed.path)
+        match = PRODUCT_PATH_ASIN.search(self._site_url(value, "ASIN or product URL").path)
         if match is None:
             raise ProductsError(f"{asin_or_url!r} is no product URL.")
         return match.group("asin")
+
+    def _site_url(self, value: str, expected: str) -> ParseResult:
+        """``value`` parsed as a URL of the session's site.
+
+        :raises ProductsError: If it is no URL of the site.
+        """
+        parsed = urlparse(value)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            raise ProductsError(f"{value!r} is no {expected}.")
+        if parsed.netloc != urlparse(self.base_url).netloc:
+            raise ProductsError(f"{value!r} is not a page of {self.base_url}, the site of the session.")
+        return parsed
+
+    def _offers_url(self, asin: str, filters: list[OfferFilter], number: int) -> str:
+        parameters = {"asin": asin, "pageno": str(number)}
+        if filters:
+            # As the page sends them, e.g. {"all":true,"usedLikeNew":true}
+            choices = {"all": True} | {item.value: True for item in filters}
+            parameters["filters"] = json.dumps(choices, separators=(",", ":"))
+        return f"{self.base_url}/gp/product/ajax/aodAjaxMain?{urlencode(parameters)}"
+
+    def _load_offers_page(self, url: str, number: int) -> tuple[OffersPage | None, list[ParseError]]:
+        def parse(soup: BeautifulSoup, url: str) -> OffersPage:
+            return parse_offers_page(soup, url, self.locale)
+
+        return self.loader.load_page(url, f"offers_{number}", parse)
+
+    def _load_later_offers_page(self, url: str, number: int) -> tuple[OffersPage | None, list[ParseError]]:
+        """Load a page of offers after the first. A missing page ends the offers with those loaded so far."""
+        try:
+            return self._load_offers_page(url, number)
+        except NotFoundError as e:
+            return None, [ParseError(url=url, message=str(e))]
 
     def _refinements(self, query: SearchQuery) -> list[str]:
         """The ``rh`` values of ``query``, with its named filters resolved through the results pages."""

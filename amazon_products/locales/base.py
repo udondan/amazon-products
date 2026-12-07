@@ -63,6 +63,13 @@ class ProductsLocale:
     #: Date formats. Groups: day, month (a name of :attr:`MONTHS` or its first three letters), year.
     DATE_RES: ClassVar[list[re.Pattern[str]]]
     MONTHS: ClassVar[list[str]]
+    #: The share of positive ratings of a seller, e.g. "96% positive over last 12 months". Groups: percent,
+    #: period.
+    POSITIVE_RE: ClassVar[re.Pattern[str]]
+    #: Prices of a free delivery, lower case.
+    FREE_TEXTS: ClassVar[list[str]]
+    #: The author and date of a seller's feedback, e.g. "By Alex on 7 December 2026.". Groups: author, date.
+    FEEDBACK_BYLINE_RE: ClassVar[re.Pattern[str]]
 
     #: Amount pattern without currency, e.g. "1,234.56". Groups: integer part, decimals (optional).
     AMOUNT_RE: ClassVar[re.Pattern[str]]
@@ -192,6 +199,26 @@ class ProductsLocale:
         if not match:
             return None, None
         return match.group("country"), self.parse_date(match.group("date"))
+
+    def parse_stars(self, text: str | None) -> Decimal | None:
+        """A number of stars such as ``4.9`` (or ``4,9``), with nothing else."""
+        match = re.fullmatch(r"\d(?:[.,]\d+)?", normalize_space(text)) if text else None
+        return Decimal(match.group().replace(",", ".")) if match else None
+
+    def parse_positive(self, text: str | None) -> tuple[int, str] | None:
+        """The share of positive ratings in percent and its period, e.g. ``(96, "last 12 months")``."""
+        match = self.POSITIVE_RE.search(normalize_space(text)) if text else None
+        return (int(match.group("percent")), match.group("period").strip()) if match else None
+
+    def is_free(self, text: str | None) -> bool:
+        return bool(text) and normalize_space(text or "").lower() in self.FREE_TEXTS
+
+    def parse_feedback_byline(self, text: str | None) -> tuple[str | None, datetime.date | None]:
+        """The author and date of a seller's feedback, e.g. of ``By Alex on 7 December 2026.``."""
+        match = self.FEEDBACK_BYLINE_RE.fullmatch(normalize_space(text)) if text else None
+        if not match:
+            return None, None
+        return match.group("author"), self.parse_date(match.group("date"))
 
     def parse_helpful_count(self, text: str | None) -> int:
         """The helpful votes of a review, 0 if it states none."""

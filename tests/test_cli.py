@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -13,11 +14,17 @@ from click.testing import CliRunner, Result
 from amazon_products import cli as cli_module
 from amazon_products.cli import EXIT_PARTIAL, cli
 from tests.conftest import (
+    COM_BASE_URL,
+    COM_OFFERS,
+    COM_OFFERS_ASIN,
     DE_BASE_URL,
+    DE_OFFERS,
     DE_PRODUCT,
     DE_PRODUCT_ASIN,
     DE_SEARCH,
     DE_SEARCH_URL,
+    DE_SELLER,
+    DE_SELLER_ID,
     TEXT_HTML_UTF8,
     WAF_CHALLENGE_PAGE,
     html_response,
@@ -68,7 +75,7 @@ def params(url: str) -> dict[str, list[str]]:
 def test_help() -> None:
     result = CliRunner().invoke(cli, ["--help"])
     assert result.exit_code == 0
-    for command in ("search", "filters", "product", "login", "logout", "check-session"):
+    for command in ("search", "filters", "product", "offers", "seller", "login", "logout", "check-session"):
         assert command in result.output
     result = CliRunner().invoke(cli, ["search", "--help"])
     assert "--min-rating" in result.output
@@ -234,3 +241,62 @@ def test_product_invalid() -> None:
     result = run("product", "no asin")
     assert result.exit_code == 1
     assert "'no asin' is no ASIN or product URL." in result.output
+
+
+OFFERS_URL = re.compile(re.escape(f"{DE_BASE_URL}/gp/product/ajax/aodAjaxMain?") + r".*")
+
+
+def test_offers(mock: responses.RequestsMock) -> None:
+    html_response(mock, OFFERS_URL, DE_OFFERS)
+    result = run("offers", DE_PRODUCT_ASIN)
+    assert result.exit_code == 0, result.output
+    assert f"{DE_PRODUCT_ASIN} · 3 of 3 offers\n" in result.output
+    assert "Featured offer: 12.99 EUR  + 0 EUR shipping  (6.50 EUR/count)\n" in result.output
+    assert "filters" not in params(request_urls(mock)[0])
+
+
+def test_offers_filters_json(mock: responses.RequestsMock) -> None:
+    html_response(mock, OFFERS_URL, DE_OFFERS)
+    result = run(
+        "offers", DE_PRODUCT_ASIN, "--condition", "new", "--condition", "like-new", "--prime", "--free-shipping",
+        "--pages", "2", "--json",
+    )  # fmt: skip
+    assert result.exit_code == 0, result.output
+    assert params(request_urls(mock)[0])["filters"] == [
+        '{"all":true,"new":true,"usedLikeNew":true,"primeEligible":true,"freeShipping":true}'
+    ]
+    data = json.loads(result.output)
+    assert data["filters"] == ["new", "usedLikeNew", "primeEligible", "freeShipping"]
+    assert (data["total_offers"], len(data["offers"]), data["pages"]) == (3, 3, 1)
+
+
+def test_offers_partial(mock: responses.RequestsMock) -> None:
+    url = re.compile(re.escape(f"{COM_BASE_URL}/gp/product/ajax/aodAjaxMain?") + r".*")
+    html_response(mock, url, COM_OFFERS)
+    mock.get(url, body="<p>not found</p>", status=404, content_type=TEXT_HTML_UTF8)
+    result = run("--domain", "amazon.com", "offers", COM_OFFERS_ASIN, "--pages", "2")
+    assert result.exit_code == EXIT_PARTIAL, result.output
+    assert f"{COM_OFFERS_ASIN} · 10 of 51 offers\n" in result.output
+    assert "The result is incomplete, see parse_errors." in result.output
+
+
+def test_seller(mock: responses.RequestsMock) -> None:
+    html_response(mock, f"{DE_BASE_URL}/sp?seller={DE_SELLER_ID}", DE_SELLER)
+    result = run("seller", DE_SELLER_ID)
+    assert result.exit_code == 0, result.output
+    assert result.output.startswith(f"AnkerDirect DE\n{DE_SELLER_ID} · {DE_BASE_URL}/sp?seller={DE_SELLER_ID}\n")
+    assert "  Business Name: Anker Technology (UK) Ltd\n" in result.output
+
+
+def test_seller_json(mock: responses.RequestsMock) -> None:
+    html_response(mock, f"{DE_BASE_URL}/sp?seller={DE_SELLER_ID}", DE_SELLER)
+    result = run("seller", f"{DE_BASE_URL}/sp?seller={DE_SELLER_ID}", "--json")
+    assert result.exit_code == 0, result.output
+    data = json.loads(result.output)
+    assert (data["id"], data["rating"], data["rating_histogram"]["5"]) == (DE_SELLER_ID, "4.9", 94)
+
+
+def test_seller_invalid() -> None:
+    result = run("seller", "nobody")
+    assert result.exit_code == 1
+    assert "'nobody' is no seller ID or URL." in result.output
