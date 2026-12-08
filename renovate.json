@@ -21,6 +21,12 @@
       "groupName": "uv"
     },
     {
+      "description": "ghcr.io gives Renovate no release timestamps, so the minimum release age would hold the uv image back forever. Updates of it go ahead without the age gate.",
+      "matchManagers": ["dockerfile"],
+      "matchDepNames": ["ghcr.io/astral-sh/uv"],
+      "minimumReleaseAgeBehaviour": "timestamp-optional"
+    },
+    {
       "description": "The final stage base image ships in the Docker image.",
       "matchManagers": ["dockerfile"],
       "matchDepTypes": ["final"],
