@@ -95,6 +95,10 @@ name = "shfmt"
 [plugins.definitions.shfmt.drivers.format]
 script = "shfmt -w -s -i 2 ${target}"
 
+# qlty doesn't detect the git hooks by their shebang, so list them by path.
+[file_types.shell]
+globs = ["*.sh", "*.bash", ".githooks/*"]
+
 [[plugin]]
 name = "trufflehog"
 
