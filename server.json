@@ -3,7 +3,7 @@
   "name": "io.github.udondan/amazon-products",
   "title": "Amazon Products (unofficial)",
   "description": "Search Amazon and read product details, offers, sellers and reviews (read-only)",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "repository": {
     "url": "https://github.com/udondan/amazon-products",
     "source": "github"
@@ -12,7 +12,7 @@
     {
       "registryType": "pypi",
       "identifier": "amazon-products",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"

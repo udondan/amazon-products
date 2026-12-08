@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0](https://github.com/udondan/amazon-products/compare/v0.1.0...v0.2.0) (2026-12-08)
+
+
+### Features
+
+* add an MCP server (amazon-products mcp) ([#12](https://github.com/udondan/amazon-products/issues/12)) ([c59ea19](https://github.com/udondan/amazon-products/commit/c59ea19ab85002aeb2828d1a39f272ff388795ca))
+
 ## 0.1.0 (2026-12-07)
 
 
