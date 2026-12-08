@@ -66,6 +66,10 @@ name = "bandit"
 [[plugin]]
 name = "gitleaks"
 
+# Lints the Dockerfile.
+[[plugin]]
+name = "hadolint"
+
 [[plugin]]
 name = "markdownlint"
 
@@ -99,6 +103,11 @@ script = "shfmt -w -s -i 2 ${target}"
 [file_types.shell]
 globs = ["*.sh", "*.bash", ".githooks/*"]
 
+# Misconfigurations in the Dockerfile and secrets in files.
+[[plugin]]
+name = "trivy"
+drivers = ["config", "fs-secret"]
+
 [[plugin]]
 name = "trufflehog"
 
@@ -112,6 +121,20 @@ name = "zizmor"
 [[triage]]
 match.rules = ["bandit:B101"]
 match.file_patterns = ["tests/**"]
+set.ignored = true
+
+# The Docker MCP Toolkit reads the dotted com.docker.desktop.mcp* labels, which
+# hadolint's label key format doesn't allow.
+[[triage]]
+match.rules = ["hadolint:DL3048"]
+match.file_patterns = ["Dockerfile"]
+set.ignored = true
+
+# The image runs a stdio MCP server or a one-off CLI command: there is no
+# service for a HEALTHCHECK to probe.
+[[triage]]
+match.rules = ["trivy:DS-0026"]
+match.file_patterns = ["Dockerfile"]
 set.ignored = true
 
 # qlty's markdownlint runs the tool from a temp dir, so it ignores the repo's
