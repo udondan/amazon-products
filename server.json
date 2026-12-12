@@ -1,0 +1,66 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.udondan/amazon-products",
+  "title": "Amazon Products (unofficial)",
+  "description": "Search Amazon and read product details, offers, sellers and reviews (read-only)",
+  "version": "0.2.0",
+  "repository": {
+    "url": "https://github.com/udondan/amazon-products",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "amazon-products",
+      "version": "0.2.0",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        }
+      ],
+      "environmentVariables": [
+        {
+          "name": "AMAZON_DOMAIN",
+          "description": "The Amazon site, e.g. amazon.de",
+          "isRequired": false,
+          "default": "amazon.com"
+        },
+        {
+          "name": "AMAZON_PRODUCTS_LANGUAGE",
+          "description": "The language of the pages: english, or native for the site's own language (amazon.de only)",
+          "isRequired": false,
+          "default": "english"
+        },
+        {
+          "name": "AMAZON_PRODUCTS_DELAY",
+          "description": "Seconds to wait between requests to Amazon",
+          "isRequired": false,
+          "default": "1.5"
+        },
+        {
+          "name": "AMAZON_USERNAME",
+          "description": "Amazon username, for the login tool when no browser window can be opened",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "AMAZON_PASSWORD",
+          "description": "Amazon password, for the login tool when no browser window can be opened",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "AMAZON_OTP_SECRET_KEY",
+          "description": "Secret key of the authenticator app, so the login tool needs no one-time password",
+          "isRequired": false,
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}

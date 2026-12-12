@@ -1,0 +1,40 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["github>udondan/renovate-config"],
+  "packageRules": [
+    {
+      "description": "amazon-auth is a range, so installations can share it with other packages. Updates within the range only change uv.lock.",
+      "matchManagers": ["pep621"],
+      "matchPackageNames": ["amazon-auth"],
+      "rangeStrategy": "update-lockfile"
+    },
+    {
+      "description": "Python in the Docker image and in mise, which CI reads",
+      "matchManagers": ["dockerfile", "mise"],
+      "matchDepNames": ["python"],
+      "groupName": "python"
+    },
+    {
+      "description": "uv in mise and the uv image the Docker build copies it from",
+      "matchManagers": ["mise", "dockerfile"],
+      "matchDepNames": ["uv", "ghcr.io/astral-sh/uv"],
+      "groupName": "uv"
+    },
+    {
+      "description": "The final stage base image ships in the Docker image.",
+      "matchManagers": ["dockerfile"],
+      "matchDepTypes": ["final"],
+      "semanticCommitType": "build"
+    },
+    {
+      "description": "Indirect dependencies in uv.lock ship in the Docker image.",
+      "matchManagers": ["pep621"],
+      "matchDepTypes": ["uv.lock"],
+      "semanticCommitType": "build"
+    }
+  ],
+  "lockFileMaintenance": {
+    "description": "The Docker image installs the locked dependencies, so lock file maintenance ships to users.",
+    "semanticCommitType": "build"
+  }
+}

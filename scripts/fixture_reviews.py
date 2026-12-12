@@ -1,0 +1,128 @@
+"""The parts of the fixtures of pages of reviews: the page of all reviews of a product, the stream of a later page,
+and the reviewers of any page, see ``extract_fixtures.py``."""
+
+import json
+import re
+
+from bs4 import BeautifulSoup, Tag
+from fixture_clean import HTML_PARSER, clean
+
+from amazon_products.parse import selectors
+from amazon_products.parse.reviews import STREAM_SEPARATOR
+
+#: The parts of the page of all reviews the parser reads, besides the reviews and the button to the next page
+REVIEWS_PARTS = [
+    selectors.REVIEWS_PRODUCT_LINK,
+    selectors.REVIEWS_RATING,
+    selectors.REVIEWS_RATING_COUNT,
+    "#histogramTable",
+    selectors.REVIEWS_COUNT,
+]
+#: The attributes that hold text for people
+TEXT_ATTRIBUTES = {"aria-label", "alt", "title"}
+#: A label with the name of a reviewer, e.g. "Report review by <name>". Group: the text before the name.
+REVIEW_BY = re.compile(r"(\breview by ).+", re.IGNORECASE)
+#: The placeholder of the token the next pages of reviews are requested with
+CSRF_PLACEHOLDER = "csrf-token"
+#: The placeholder of the position of the next page of reviews, e.g. ``page-2-token``
+PAGE_POSITION_PLACEHOLDER = "page-{number}-token"
+#: The pictures of reviewers
+REVIEWER_AVATARS = ".a-profile-avatar"
+
+
+def extract_reviews(raw: BeautifulSoup, body: Tag) -> None:
+    for selector in REVIEWS_PARTS:
+        if (part := raw.select_one(selector)) is not None:
+            body.append(clean(part))
+    reviews = Tag(name="div", attrs={"id": selectors.REVIEWS_LIST.removeprefix("#")})
+    for review in raw.select(f"{selectors.REVIEWS_LIST} {selectors.PRODUCT_REVIEW}"):
+        reviews.append(clean(review))
+    if (no_reviews := raw.select_one(".no-reviews-section")) is not None:
+        reviews.append(clean(no_reviews))
+    body.append(reviews)
+    paging = Tag(name="div", attrs={"id": selectors.REVIEWS_STREAM_PAGING.removeprefix("#")})
+    if (button := raw.select_one(selectors.REVIEWS_SHOW_MORE)) is not None:
+        paging.append(clean(button))
+    body.append(paging)
+    body.append(reviews_state(raw))
+    anonymize_reviewers(body)
+    anonymize_paging(body)
+
+
+def reviews_state(raw: BeautifulSoup) -> Tag:
+    """The settings of the page with only the path of the next pages, and a placeholder token."""
+    state = json.loads(raw.select_one(selectors.REVIEWS_STATE)["data-state"])  # type: ignore[index, arg-type]
+    data = {"reviewsAjaxUrl": state["reviewsAjaxUrl"], "reviewsCsrfToken": CSRF_PLACEHOLDER}
+    return Tag(
+        name="span",
+        attrs={"id": selectors.REVIEWS_STATE.split("[")[0].removeprefix("#"), "data-state": json.dumps(data)},
+    )
+
+
+def extract_stream(text: str) -> str:
+    """A later page of reviews with only the reviews it appends and the button to the page after it."""
+    commands = []
+    for chunk in text.split(STREAM_SEPARATOR):
+        if not chunk.strip():
+            continue
+        command = json.loads(chunk)
+        if len(command) < 3 or command[1] not in (selectors.REVIEWS_STREAM_LIST, selectors.REVIEWS_STREAM_PAGING):
+            continue
+        part = BeautifulSoup(command[2], HTML_PARSER)
+        if command[1] == selectors.REVIEWS_STREAM_LIST:
+            kept = [clean(review) for review in part.select(selectors.PRODUCT_REVIEW)]
+        else:
+            kept = [clean(button) for button in part.select(selectors.REVIEWS_SHOW_MORE)]
+        wrapper = BeautifulSoup("<div></div>", HTML_PARSER)
+        for tag in kept:
+            wrapper.div.append(tag)  # type: ignore[union-attr]
+        anonymize_reviewers(wrapper)
+        anonymize_paging(wrapper)
+        html = "".join(str(tag) for tag in wrapper.div.contents)  # type: ignore[union-attr]
+        commands.append(json.dumps([command[0], command[1], html]))
+    commands.append(json.dumps(["loaded"]))
+    return f"\n{STREAM_SEPARATOR}\n".join(commands) + "\n"
+
+
+def anonymize_paging(tag: Tag) -> None:
+    """Replace the position of the next page of reviews, a token that scanners take for a secret, by a placeholder."""
+    for button in tag.select(selectors.REVIEWS_SHOW_MORE):
+        state = json.loads(str(button["data-reviews-state-param"]))
+        state["nextPageToken"] = PAGE_POSITION_PLACEHOLDER.format(number=state["pageNumber"])
+        button["data-reviews-state-param"] = json.dumps(state)
+
+
+def is_stream(text: str) -> bool:
+    return text.lstrip().startswith("[") and STREAM_SEPARATOR in text
+
+
+def anonymize_reviewers(body: Tag) -> None:
+    """Replace the names of reviewers by placeholders, and drop their pictures and the links to their profiles."""
+    for tag in body.select(REVIEWER_AVATARS):
+        tag.decompose()
+    for number, review in enumerate(body.select(selectors.PRODUCT_REVIEW), 1):
+        placeholder = f"Reviewer {number}"
+        names = {name.get_text(strip=True) for name in review.select(selectors.PRODUCT_REVIEW_AUTHOR)} - {""}
+        for name in review.select(selectors.PRODUCT_REVIEW_AUTHOR):
+            name.string = placeholder
+        # The name is in other places too, e.g. in the label "Report review by <name>" of the report link
+        _replace_names(review, names, placeholder)
+        for link in review.select("a[href*='/profile/'], a[href*='amzn1.account']"):
+            del link["href"]
+
+
+def _replace_names(review: Tag, names: set[str], placeholder: str) -> None:
+    """Replace ``names``, as whole words, by ``placeholder`` in the labels of ``review``, and the name in every label
+    "... review by <name>", which is also there when the author was already replaced. Attributes that are no text
+    for people, e.g. ``data-hook`` and ``class``, and the texts the parser reads stay as they are."""
+    patterns = [re.compile(rf"(?<!\w){re.escape(name)}(?!\w)") for name in names]
+
+    def replace(value: str) -> str:
+        for pattern in patterns:
+            value = pattern.sub(placeholder, value)
+        return value
+
+    for tag in [review, *review.find_all(True)]:
+        for key in TEXT_ATTRIBUTES & set(tag.attrs):
+            if isinstance(value := tag[key], str):
+                tag[key] = REVIEW_BY.sub(rf"\g<1>{placeholder}", replace(value))

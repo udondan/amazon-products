@@ -1,0 +1,19 @@
+# Changelog
+
+## [0.2.0](https://github.com/udondan/amazon-products/compare/v0.1.0...v0.2.0) (2026-12-08)
+
+
+### Features
+
+* add an MCP server (amazon-products mcp) ([#12](https://github.com/udondan/amazon-products/issues/12)) ([c59ea19](https://github.com/udondan/amazon-products/commit/c59ea19ab85002aeb2828d1a39f272ff388795ca))
+
+## 0.1.0 (2026-12-07)
+
+
+### Features
+
+* list the offers of a product and show seller profiles ([#6](https://github.com/udondan/amazon-products/issues/6)) ([4c8a266](https://github.com/udondan/amazon-products/commit/4c8a266de67d668860be93b789e79e86d2bf5d9d))
+* list the reviews of a product with filters and pages ([#7](https://github.com/udondan/amazon-products/issues/7)) ([5f68337](https://github.com/udondan/amazon-products/commit/5f68337b4493adc91600c27c112d5fd1e970ec55))
+* request the pages in the site's own language (--language native) ([#8](https://github.com/udondan/amazon-products/issues/8)) ([eb3bb2a](https://github.com/udondan/amazon-products/commit/eb3bb2a716971a361b6d7d0394f244f334e73011))
+* search Amazon with the filters of the results page ([#1](https://github.com/udondan/amazon-products/issues/1)) ([532505b](https://github.com/udondan/amazon-products/commit/532505b823d171b3b7cc291dcb8631d4dd2ae2d9))
+* show the details of a product ([#4](https://github.com/udondan/amazon-products/issues/4)) ([b87c3f8](https://github.com/udondan/amazon-products/commit/b87c3f8f7d93e48023c1faca327e9245da50843d))
