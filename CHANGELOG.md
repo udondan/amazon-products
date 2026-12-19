@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/udondan/amazon-products/compare/v0.2.0...v0.2.1) (2026-12-19)
+
+
+### Dependencies
+
+* **deps:** update dependency amazon-auth to v1.1.4 ([#39](https://github.com/udondan/amazon-products/issues/39)) ([27cd257](https://github.com/udondan/amazon-products/commit/27cd257e7a3bbf4b3756f7c49e985791386031ae))
+
 ## [0.2.0](https://github.com/udondan/amazon-products/compare/v0.1.0...v0.2.0) (2026-12-08)
 
 
