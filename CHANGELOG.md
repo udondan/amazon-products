@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.1](https://github.com/udondan/amazon-products/compare/v0.2.0...v0.2.1) (2026-12-21)
+
+
+### Dependencies
+
+* **deps:** update dependency amazon-auth to v1.1.4 ([#39](https://github.com/udondan/amazon-products/issues/39)) ([27cd257](https://github.com/udondan/amazon-products/commit/27cd257e7a3bbf4b3756f7c49e985791386031ae))
+* **deps:** update python:3.15-alpine docker digest to 13776e2 ([#50](https://github.com/udondan/amazon-products/issues/50)) ([5e7d6a8](https://github.com/udondan/amazon-products/commit/5e7d6a8e495dde6c3ff44cb60069caaeb9c9fdfc))
+
 ## [0.2.0](https://github.com/udondan/amazon-products/compare/v0.1.0...v0.2.0) (2026-12-08)
 
 
