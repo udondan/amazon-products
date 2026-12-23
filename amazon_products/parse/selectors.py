@@ -124,6 +124,10 @@ REVIEWS_STATE = "#cr-state-object[data-state]"
 #: The parts of the page that a later page updates: the list it appends its reviews to, and the bar with the button.
 REVIEWS_STREAM_LIST = REVIEWS_LIST
 REVIEWS_STREAM_PAGING = "#cm_cr-pagination_bar"
+#: The scripts with the data of the page that builds its reviews from JSON: the product with its reviews and the path
+#: of the next page, and the token the next page needs.
+REVIEWS_DATA = "script#arp-bootstrap"
+REVIEWS_HOST_DATA = "script#arp-host-bootstrap"
 
 # All offers of a product (/gp/product/ajax/aodAjaxMain)
 OFFERS_CONTAINER = "#aod-container"

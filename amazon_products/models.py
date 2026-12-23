@@ -514,6 +514,8 @@ class ReviewsPage:
     #: The token the next pages are requested with, and the path they are posted to. Only on the first page.
     csrf_token: str | None = None
     ajax_path: str | None = None
+    #: The path and query of the next page, on a page that builds its reviews from JSON. ``None`` if there is none.
+    next_path: str | None = None
 
 
 @dataclass

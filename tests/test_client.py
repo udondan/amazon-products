@@ -42,6 +42,13 @@ from tests.conftest import (
     DE_SEARCH_URL,
     DE_SELLER,
     DE_SELLER_ID,
+    ES_BASE_URL,
+    ES_DOMAIN,
+    ES_REVIEWS,
+    ES_REVIEWS_ASIN,
+    ES_REVIEWS_DATA_URL,
+    ES_REVIEWS_PAGE_2,
+    ES_REVIEWS_URL,
     TEXT_HTML_UTF8,
     html_response,
     make_session,
@@ -55,6 +62,11 @@ BROKEN_PAGE = "<html><body><p>No results area</p></body></html>"
 @pytest.fixture
 def client(tmp_path: Path) -> ProductsClient:
     return ProductsClient(make_session(tmp_path), delay=0, retry_delay=0)
+
+
+@pytest.fixture
+def es_client(tmp_path: Path) -> ProductsClient:
+    return ProductsClient(make_session(tmp_path, domain=ES_DOMAIN), delay=0, retry_delay=0)
 
 
 def params(url: str) -> dict[str, list[str]]:
@@ -494,6 +506,52 @@ def test_reviews_later_page_missing(client: ProductsClient, mock: responses.Requ
     reviews = client.reviews(DE_PRODUCT_ASIN, pages=3)
     assert (len(mock.calls), reviews.pages) == (2, 1)
     assert [error.url for error in reviews.parse_errors] == [request_urls(mock)[1]]
+
+
+def test_reviews_data_pages(es_client: ProductsClient, mock: responses.RequestsMock) -> None:
+    """The page that builds its reviews from JSON loads the next page as JSON too."""
+    html_response(mock, ES_REVIEWS_URL, ES_REVIEWS)
+    mock.get(ES_REVIEWS_DATA_URL, body=read_fixture(ES_REVIEWS_PAGE_2), content_type="application/json")
+    reviews = es_client.reviews(ES_REVIEWS_ASIN, pages=2)
+    first, second = mock.calls
+    url = second.request.url or ""
+    assert url.startswith(f"{ES_BASE_URL}/portal/customer-reviews/ajax/reviews/get/?asin={ES_REVIEWS_ASIN}&")
+    query = params(url)
+    assert (query["pageNumber"], query["nextPageToken"]) == (["2"], ["page-2-token"])
+    assert (query["arpContractVersion"], query["arpMobileDetails"]) == (["13"], ["1"])
+    assert second.request.method == "GET"
+    assert second.request.headers["Accept"] == "application/vnd.customer-reviews.react+json"
+    assert second.request.headers["anti-csrftoken-a2z"] == "csrf-token"
+    assert second.request.headers["Referer"] == first.request.url
+    assert (reviews.pages, len(reviews.reviews), reviews.parse_errors) == (2, 20, [])
+
+
+def test_reviews_data_last_page(es_client: ProductsClient, mock: responses.RequestsMock) -> None:
+    html_response(mock, ES_REVIEWS_URL, ES_REVIEWS)
+    page = json.loads(read_fixture(ES_REVIEWS_PAGE_2))
+    del page["payload"]["pagination"]
+    mock.get(ES_REVIEWS_DATA_URL, body=json.dumps(page), content_type="application/json")
+    reviews = es_client.reviews(ES_REVIEWS_ASIN, pages=5)
+    assert (len(mock.calls), reviews.pages, len(reviews.reviews), reviews.parse_errors) == (2, 2, 20, [])
+
+
+def test_reviews_data_without_token(es_client: ProductsClient, mock: responses.RequestsMock) -> None:
+    html = read_fixture(ES_REVIEWS).replace('id="arp-host-bootstrap"', 'id="no-host"')
+    mock.get(ES_REVIEWS_URL, body=html, content_type=TEXT_HTML_UTF8)
+    reviews = es_client.reviews(ES_REVIEWS_ASIN, pages=2)
+    assert (len(mock.calls), reviews.pages, len(reviews.reviews)) == (1, 1, 10)
+    assert [(error.message, error.selector) for error in reviews.parse_errors] == [
+        ("The page has no token to load the next page of reviews with", "script#arp-host-bootstrap")
+    ]
+
+
+def test_reviews_data_later_page_fails(es_client: ProductsClient, mock: responses.RequestsMock) -> None:
+    html_response(mock, ES_REVIEWS_URL, ES_REVIEWS)
+    mock.get(ES_REVIEWS_DATA_URL, body="<html>No JSON</html>", content_type=TEXT_HTML_UTF8)
+    reviews = es_client.reviews(ES_REVIEWS_ASIN, pages=3)
+    # The second page is tried twice, then the reviews end
+    assert (len(mock.calls), reviews.pages, len(reviews.reviews)) == (3, 1, 10)
+    assert [error.message for error in reviews.parse_errors] == ["The page of reviews is no JSON"]
 
 
 def test_reviews_signed_out(client: ProductsClient, mock: responses.RequestsMock) -> None:

@@ -11,6 +11,7 @@ from amazon_products.exceptions import PageStructureError
 from amazon_products.locales.base import ProductsLocale
 from amazon_products.models import ProductReview, ReviewsPage, ReviewsPaging
 from amazon_products.parse import selectors
+from amazon_products.parse.review_data import parse_reviews_data_page
 from amazon_products.parse.util import attr_of, check_page, full_size_images, spoken_text_of, text_of
 
 #: The parser of the HTML in a stream of updates
@@ -74,11 +75,13 @@ def parse_histogram(soup: BeautifulSoup, locale: ProductsLocale) -> dict[int, in
 
 
 def parse_reviews_page(soup: BeautifulSoup, url: str, locale: ProductsLocale) -> ReviewsPage:
-    """Parse the first page of all reviews of a product (``/product-reviews/ASIN``).
+    """Parse the first page of all reviews of a product (``/product-reviews/ASIN``), with the reviews as HTML or JSON.
 
     :raises PageStructureError: If the page has no list of reviews, or its button to the next page cannot be read.
     """
     check_page(soup, url)
+    if soup.select_one(selectors.REVIEWS_DATA) is not None:
+        return parse_reviews_data_page(soup, url, locale)
     reviews = soup.select_one(selectors.REVIEWS_LIST)
     if reviews is None:
         raise PageStructureError("The page has no list of reviews", url, selectors.REVIEWS_LIST)

@@ -43,6 +43,8 @@ READ_ONLY_URLS = [
     re.compile(r"(?:/[^/?#]+){0,3}/dp/[A-Z0-9]{10}(?:/[^?#]*)?(?:\?[^#]*)?"),
     # Reviews of a product, also with a language prefix and the title before it
     re.compile(r"(?:/[^/?#]+){0,3}/product-reviews/[A-Z0-9]{10}(?:/[^?#]*)?(?:\?[^#]*)?"),
+    # The next page of the reviews of a product, on a page that builds them from JSON
+    re.compile(r"/portal/customer-reviews/ajax/reviews/get/\?(?=(?:[^#]*&)?asin=[A-Z0-9]{10}(?:&|$))[^#]*"),
     # All offers of a product
     re.compile(r"/gp/product/ajax/aodAjaxMain\?(?=(?:[^#]*&)?asin=[A-Z0-9]{10}(?:&|$))[^#]*"),
     # Profile of a seller
@@ -116,6 +118,16 @@ class PageLoader:
         """
         return self._load(url, name, lambda: self.post(url, form, headers), lambda text: parse(text, url))
 
+    def load_data(
+        self, url: str, headers: dict[str, str], name: str, parse: Callable[[str, str], T]
+    ) -> tuple[T | None, list[ParseError]]:
+        """Load data that are no HTML with :meth:`get` and parse them, and a second time if that fails, see
+        :meth:`load_page`.
+
+        :param parse: Parses the text of the response and the URL.
+        """
+        return self._load(url, name, lambda: self.get(url, headers), lambda text: parse(text, url))
+
     def _load(
         self, url: str, name: str, fetch: Callable[[], str], parse: Callable[[str], T]
     ) -> tuple[T | None, list[ParseError]]:
@@ -157,11 +169,12 @@ class PageLoader:
         logger.debug(f"Page that could not be read written to file: {path}")
         return path
 
-    def get(self, url: str) -> str:
+    def get(self, url: str, headers: dict[str, str] | None = None) -> str:
         """Request a page with ``GET``, after :attr:`delay` since the last request.
 
         Redirects are followed only to read-only URLs, and never to the sign-in page.
 
+        :param headers: Headers on top of those of a request of a page, e.g. its ``Accept``.
         :raises ProductsError: If the URL or a redirect is not a known read-only URL of the site, or the page cannot
             be loaded.
         :raises SessionExpiredError: If Amazon redirects to the sign-in page.
@@ -169,7 +182,7 @@ class PageLoader:
         self._check_url(url, READ_ONLY_URLS)
         self._wait()
         try:
-            response = self._follow(url)
+            response = self._follow(url, headers or {})
         finally:
             self.last_request = time.monotonic()
         return self._text(response, url)
@@ -205,13 +218,13 @@ class PageLoader:
             raise ProductsError(f"Amazon redirected {url} to {location}, which is not followed.")
         return self._text(response, url)
 
-    def _follow(self, url: str) -> Response:
+    def _follow(self, url: str, headers: dict[str, str]) -> Response:
         """Request ``url`` and follow its redirects, each only if it is a read-only URL too.
 
         :raises SessionExpiredError: If Amazon redirects to the sign-in page, which is not requested.
         """
         # A page of the site that links the requested one, as when following a link in a browser
-        headers = {"Referer": f"{self.base_url}/", "Sec-Fetch-Site": "same-origin"}
+        headers = {"Referer": f"{self.base_url}/", "Sec-Fetch-Site": "same-origin"} | headers
         location = url
         for _ in range(MAX_REDIRECTS + 1):
             response = self.session.get(location, headers=headers, allow_redirects=False).response

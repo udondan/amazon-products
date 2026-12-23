@@ -25,7 +25,8 @@ reviews and the button to the next page. The settings of the page, which hold th
 replaced by the path of the next pages and the placeholder token ``csrf-token``, and the position of the next page in
 its button by ``page-2-token`` and so on. A later page of reviews (a stream of
 JSON updates separated by ``&&&``, not HTML) keeps only the reviews it appends and the button to the page after it.
-The reviewers are anonymized as on a product page.
+The reviewers are anonymized as on a product page. Of a page that builds its reviews from JSON (one with
+``#arp-bootstrap``) and its later pages (JSON), only the fields the parser reads are kept, with the same placeholders.
 
 Scripts, styles, comments and all attributes the parser does not read are dropped. Links keep their path without
 the product name and only the query parameters the parser reads (``k``, ``i``, ``rh``, ``s``, ``page``, ``node``,
@@ -49,7 +50,15 @@ from pathlib import Path
 
 from bs4 import BeautifulSoup, Tag
 from fixture_clean import HTML_PARSER, clean
-from fixture_reviews import anonymize_reviewers, extract_reviews, extract_stream, is_stream
+from fixture_reviews import (
+    anonymize_reviewers,
+    extract_data,
+    extract_data_page,
+    extract_reviews,
+    extract_stream,
+    is_data,
+    is_stream,
+)
 from privacy_scan import CHECKS, report
 
 from amazon_products.parse import selectors
@@ -127,6 +136,9 @@ def extract(html: str) -> str:
     body = page.body
     if body is None:
         raise ValueError("The new page has no body")
+    if raw.select_one(selectors.REVIEWS_DATA) is not None:
+        extract_data_page(raw, body)
+        return page.decode(formatter="html5")
     if raw.select_one(selectors.REVIEWS_LIST) is not None and raw.select_one(selectors.PRODUCT_TITLE) is None:
         extract_reviews(raw, body)
         return page.decode(formatter="html5")
@@ -149,6 +161,12 @@ def extract(html: str) -> str:
         slot.append(clean(next_page))
     body.append(slot)
     return page.decode(formatter="html5")
+
+
+def extract_page(text: str) -> str:
+    if is_data(text):
+        return extract_data(text)
+    return extract_stream(text) if is_stream(text) else extract(text)
 
 
 def extract_product(raw: BeautifulSoup, body: Tag) -> None:
@@ -211,7 +229,7 @@ def main() -> None:
         if not separator:
             parser.error(f"{pair!r} is not RAW:FIXTURE")
         text = Path(raw).read_text(encoding="utf-8")
-        html = extract_stream(text) if is_stream(text) else extract(text)
+        html = extract_page(text)
         if leaked := [value for value in secrets if value in html]:
             print(f"FAIL {fixture}: {len(leaked)} values of the cookie jars survived, nothing written")
             failed = True

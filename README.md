@@ -817,7 +817,8 @@ requested, and so is every redirect before it is followed.
 
 There is one `POST`: the page of reviews loads its next page with a form, as its button does in a browser, so
 `reviews --pages` sends that form to `/portal/customer-reviews/ajax/reviews/get/`. It only reads the reviews. This URL
-is the only one a form is sent to, and its redirects are not followed.
+is the only one a form is sent to, and its redirects are not followed. On some sites the page of reviews builds its
+reviews from JSON. It loads its next page as JSON with a `GET` of the same path, and so does `reviews --pages` there.
 
 Nothing else of the site is requested, signed in or not, not even the sign-in page. Only `login` and `logout`, the
 commands of amazon-auth, and the `login` tool of the [MCP server](#mcp-server) sign in and out.

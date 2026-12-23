@@ -1,0 +1,154 @@
+{
+ "payload": {
+  "product": {
+   "productTitle": ""
+  },
+  "ratings": {
+   "summaryAvailable": true,
+   "rating": 4.6,
+   "ratingCount": 2426,
+   "histogram": [
+    3,
+    1,
+    4,
+    9,
+    83
+   ]
+  },
+  "reviewList": {
+   "reviews": [
+    {
+     "id": "R1NEJHO3MU1FCH",
+     "authorDisplayName": "Reviewer 1",
+     "rating": 5.0,
+     "title": "Velocidad",
+     "body": "Exacto\n",
+     "dateText": "Reviewed in Spain on 27 January 2026",
+     "verifiedPurchase": true,
+     "variationText": "Capacity: 1TB",
+     "helpfulCount": 0,
+     "images": []
+    },
+    {
+     "id": "R2EQ16H1T4PSM2",
+     "authorDisplayName": "Reviewer 2",
+     "rating": 1.0,
+     "title": "SSD da error de disco",
+     "body": "El producto aparentemente está bien, pero al usarlo para hacer una imagen de sistema da error Error 0x800701E3.\nYa he tirado embalage y no lo puedo devolver.\n",
+     "dateText": "Reviewed in Spain on 4 December 2026",
+     "verifiedPurchase": true,
+     "variationText": "Capacity: 250GB",
+     "helpfulCount": 0,
+     "images": []
+    },
+    {
+     "id": "R1Y6KBQ0CUD8SE",
+     "authorDisplayName": "Reviewer 3",
+     "rating": 5.0,
+     "title": "Buen disco ssd",
+     "body": "Llego rápido y en perfectas condiciones. Funcionamiento perfecto, 100% recomendable.\n",
+     "dateText": "Reviewed in Spain on 15 September 2025",
+     "verifiedPurchase": true,
+     "variationText": "Capacity: 250GB",
+     "helpfulCount": 0,
+     "images": []
+    },
+    {
+     "id": "R2TR4C2Y7XG94M",
+     "authorDisplayName": "Reviewer 4",
+     "rating": 5.0,
+     "title": "Bom",
+     "body": "O esperado do produto. Entrega rapida\n",
+     "dateText": "Reviewed in Spain on 23 September 2025",
+     "verifiedPurchase": true,
+     "variationText": "Capacity: 500GB",
+     "helpfulCount": 0,
+     "images": []
+    },
+    {
+     "id": "R7WBMXAOH23JH",
+     "authorDisplayName": "Reviewer 5",
+     "rating": 5.0,
+     "title": "Sin problemas",
+     "body": "Instalar y usar. Fácil y sencillo\n",
+     "dateText": "Reviewed in Spain on 3 June 2023",
+     "verifiedPurchase": true,
+     "variationText": "Capacity: 500GB",
+     "helpfulCount": 0,
+     "images": []
+    },
+    {
+     "id": "R1QDH4MEBBC75R",
+     "authorDisplayName": "Reviewer 6",
+     "rating": 5.0,
+     "title": "Precio",
+     "body": "Sin problemas.\n",
+     "dateText": "Reviewed in Spain on 18 July 2025",
+     "verifiedPurchase": false,
+     "variationText": "Capacity: 500GB",
+     "helpfulCount": 0,
+     "images": []
+    },
+    {
+     "id": "R7SOPEATTMSX0",
+     "authorDisplayName": "Reviewer 7",
+     "rating": 5.0,
+     "title": "Super",
+     "body": "Super\n",
+     "dateText": "Reviewed in Spain on 25 November 2023",
+     "verifiedPurchase": true,
+     "variationText": "Capacity: 500GB",
+     "helpfulCount": 0,
+     "images": []
+    },
+    {
+     "id": "R119TSWHF5YH7F",
+     "authorDisplayName": "Reviewer 8",
+     "rating": 5.0,
+     "title": "Amazing Nvme",
+     "body": "The product is very nice\nValue for money\nBoot time went from 3-4 mins to 22 seconds\nSpeed is fast\nI get around 40°C when doing light work\nIt was easy to install\nThere was no screw provided so i had to use my hdd's screw\nAs usual Terrible delivery by amazon\n",
+     "dateText": "Reviewed in India on 12 June 2026",
+     "verifiedPurchase": true,
+     "variationText": "Capacity: 500GB",
+     "helpfulCount": 0,
+     "images": [
+      {
+       "imageUrl": "https://m.media-amazon.com/images/I/61gFWz-8DFL.jpg"
+      }
+     ]
+    },
+    {
+     "id": "R13V0SG8YIDO1I",
+     "authorDisplayName": "Reviewer 9",
+     "rating": 5.0,
+     "title": "Its good",
+     "body": "It works well on my sbc radxa rock 5b and its very cheap\n",
+     "dateText": "Reviewed in Italy on 16 December 2026",
+     "verifiedPurchase": true,
+     "variationText": "Capacity: 250GB",
+     "helpfulCount": 0,
+     "images": []
+    },
+    {
+     "id": "R16CT9JXJQIX3T",
+     "authorDisplayName": "Reviewer 10",
+     "rating": 5.0,
+     "title": "Très bien",
+     "body": "Très bon rapport qualité prix excellent si vous cherchez de la vitesse dans votre transfert de fichier\n",
+     "dateText": "Reviewed in Belgium on 7 April 2026",
+     "verifiedPurchase": true,
+     "variationText": "Capacity: 500GB",
+     "helpfulCount": 0,
+     "images": []
+    }
+   ],
+   "reviewCountText": "506 customer reviews"
+  },
+  "pagination": {
+   "nextAjaxUrl": "/portal/customer-reviews/ajax/reviews/get/?asin=B08M49JGKB&deviceType=desktop&pageNumber=3&nextPageToken=page-3-token&canShowIntHeader=false&shouldAppend=true"
+  }
+ },
+ "host": {
+  "csrfToken": "csrf-token"
+ }
+}
