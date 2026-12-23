@@ -27,9 +27,9 @@ REVIEW_BY = re.compile(r"(\breview by ).+", re.IGNORECASE)
 CSRF_PLACEHOLDER = "csrf-token"
 #: The placeholder of the position of the next page of reviews, e.g. ``page-2-token``
 PAGE_POSITION_PLACEHOLDER = "page-{number}-token"
-#: The position of the next page in the path a page that builds its reviews from JSON requests it with. Groups: the
-#: number of the page, the position.
-DATA_POSITION = re.compile(r"(?<=[?&]pageNumber=)(\d+)(&(?:[^&]*&)*?nextPageToken=)[^&]*")
+#: The number and the position of the next page, in the path a page that builds its reviews from JSON requests it with
+DATA_PAGE_NUMBER = re.compile(r"(?<=[?&]pageNumber=)\d+")
+DATA_POSITION = re.compile(r"(?<=[?&]nextPageToken=)[^&]*")
 #: The fields of the data of a page that builds its reviews from JSON that the parser reads
 RATINGS_FIELDS = ["summaryAvailable", "rating", "ratingCount", "histogram"]
 REVIEW_FIELDS = [
@@ -112,14 +112,19 @@ def anonymize_paging(tag: Tag) -> None:
 def extract_data_page(raw: BeautifulSoup, body: Tag) -> None:
     """The page of all reviews that builds its reviews from JSON: its two scripts with the data the parser reads."""
     scripts = [selectors.REVIEWS_DATA, selectors.REVIEWS_HOST_DATA]
-    data, host = (
-        json.loads(script.string or "{}") if (script := raw.select_one(selector)) else {} for selector in scripts
-    )
+    data, host = (script_data(raw, selector) for selector in scripts)
     for selector, value in zip(scripts, reduce_data(data, host), strict=True):
         script = Tag(name="script", attrs={"type": "application/json", "id": selector.partition("#")[2]})
         # As Amazon does, so that no text can end the script
         script.string = json.dumps(value, ensure_ascii=False, indent=1).replace("<", "\\u003c")
         body.append(script)
+
+
+def script_data(raw: BeautifulSoup, selector: str) -> dict[str, Any]:
+    """The data of a script with JSON, empty if the page does not have it."""
+    script = raw.select_one(selector)
+    data: dict[str, Any] = json.loads(script.string or "{}") if script is not None else {}
+    return data
 
 
 def extract_data(text: str) -> str:
@@ -136,15 +141,17 @@ def reduce_data(data: dict[str, Any], host: dict[str, Any]) -> tuple[dict[str, A
     """
     review_list = data["reviewList"]
     reviews = []
-    for number, review in enumerate(review_list["reviews"], 1):
-        kept = pick(review, REVIEW_FIELDS) | {"authorDisplayName": f"Reviewer {number}"}
+    for number, review in enumerate((review for review in review_list["reviews"] if isinstance(review, dict)), 1):
+        kept = pick(review, REVIEW_FIELDS)
+        if kept.get("authorDisplayName"):
+            kept["authorDisplayName"] = f"Reviewer {number}"
         reviews.append(kept | {"images": [pick(image, ["imageUrl"]) for image in review.get("images") or []]})
     pagination = pick(data.get("pagination"), ["nextAjaxUrl"])
     # Without a next page there may be no path
     if path := pagination.get("nextAjaxUrl"):
-        pagination["nextAjaxUrl"] = DATA_POSITION.sub(
-            lambda match: match[1] + match[2] + PAGE_POSITION_PLACEHOLDER.format(number=match[1]), path
-        )
+        page_number = DATA_PAGE_NUMBER.search(path)
+        position = PAGE_POSITION_PLACEHOLDER.format(number=page_number[0] if page_number else "next")
+        pagination["nextAjaxUrl"] = DATA_POSITION.sub(position, path)
     reduced = {
         "product": pick(data.get("product"), ["productTitle"]),
         "ratings": pick(data.get("ratings"), RATINGS_FIELDS),
@@ -154,9 +161,9 @@ def reduce_data(data: dict[str, Any], host: dict[str, Any]) -> tuple[dict[str, A
     return reduced, {"csrfToken": CSRF_PLACEHOLDER if host.get("csrfToken") else ""}
 
 
-def pick(value: dict[str, Any] | None, fields: list[str]) -> dict[str, Any]:
-    """The fields of a value that it has."""
-    return {field: value[field] for field in fields if field in value} if value else {}
+def pick(value: Any, fields: list[str]) -> dict[str, Any]:
+    """The fields of a value that it has, none if it is no object."""
+    return {field: value[field] for field in fields if field in value} if isinstance(value, dict) else {}
 
 
 def is_data(text: str) -> bool:
