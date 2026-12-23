@@ -33,7 +33,7 @@ browser = [
 
 [[package]]
 name = "amazon-products"
-version = "0.2.1"
+version = "0.2.2"
 source = { editable = "." }
 dependencies = [
     { name = "amazon-auth" },
