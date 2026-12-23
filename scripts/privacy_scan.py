@@ -5,8 +5,8 @@ The fixture scripts only keep what they recognize, so this scan looks for what i
 phone numbers, order and session numbers, customer IDs, names after "Hello", "Deliver to" or "review by", postcodes
 next to a town, product names in links, per-session values (e.g. ``anti-csrftoken-a2z``, ``sbo``, ``pd_rd_w``) in a
 query, in JSON and in class names, and promotion IDs. Streams of updates of a page (JSON arrays separated by ``&&&``)
-are scanned as the HTML they hold. It cannot be complete and reports false positives, so it only warns. Always check
-the pages yourself as well.
+are scanned as the HTML they hold. Of JSON, a page of its own or in a script of a page, every text is scanned. It
+cannot be complete and reports false positives, so it only warns. Always check the pages yourself as well.
 
 Findings are printed masked, never in full, so the output can be shared.
 
@@ -21,7 +21,7 @@ import re
 import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from bs4 import BeautifulSoup
 
@@ -109,14 +109,39 @@ def mask(value: str) -> str:
 
 
 def _texts(html: str) -> Iterator[str]:
-    """The visible text and the attribute values, without scripts and styles, whose numbers are mostly IDs."""
+    """The visible text, the attribute values and the texts in scripts with JSON, without other scripts and styles,
+    whose numbers are mostly IDs."""
     soup = BeautifulSoup(html, "html.parser")
+    for tag in soup.find_all("script", type="application/json"):
+        yield from _json_texts(_json(tag.get_text()))
     for tag in soup(["script", "style"]):
         tag.decompose()
     yield re.sub(r"\s+", " ", soup.get_text(" "))
     for tag in soup.find_all(True):
         for value in tag.attrs.values():
             yield " ".join(value) if isinstance(value, list) else str(value)
+
+
+def _json(text: str) -> dict[str, Any] | None:
+    """The JSON object in ``text``, ``None`` if it is something else."""
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _json_texts(data: Any, key: str = "") -> Iterator[str]:
+    """Every text in ``data``, as ``key=text`` if it has a key, so that the checks see the names of the values."""
+    if isinstance(data, str):
+        text = re.sub(r"\s+", " ", data)
+        yield f"{key}={text}" if key else text
+    elif isinstance(data, dict):
+        for name, value in data.items():
+            yield from _json_texts(value, name)
+    elif isinstance(data, list):
+        for value in data:
+            yield from _json_texts(value)
 
 
 def _unstream(text: str) -> str:
@@ -131,7 +156,8 @@ def _unstream(text: str) -> str:
 
 def scan(html: str) -> list[Finding]:
     findings: dict[tuple[str, str], Finding] = {}
-    for text in _texts(_unstream(html)):
+    data = _json(html)
+    for text in _texts(_unstream(html)) if data is None else _json_texts(data):
         matches = list(_matches(text))
         spans = [match.span(match.lastindex or 0) for _, _, match in matches]
         for kind, value, match in matches:
@@ -179,7 +205,8 @@ _NOT_PERSONAL: dict[str, Callable[[str, str, str], bool]] = {
     ),
     "name": lambda value, whole, before: value.split()[0] in NOT_NAMES,
     ORDER_NUMBER: lambda value, whole, before: set(value) <= {"0", "-"},
-    SESSION_VALUE: lambda value, whole, before: value == "REDACTED",
+    # The placeholders of the fixtures
+    SESSION_VALUE: lambda value, whole, before: value in {"REDACTED", "csrf-token"},
     # A year before a word, or the fake card digits before a word
     "postcode and town": lambda value, whole, before: re.match(r"(?:19|20)\d\d\b|1234\b", whole) is not None,
 }
