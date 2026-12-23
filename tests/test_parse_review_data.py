@@ -36,8 +36,10 @@ def data_of(*reviews: Any, **parts: Any) -> str:
 def test_data_page(es: ProductsLocale) -> None:
     page = parse_reviews_page(soup_of(ES_REVIEWS), URL, es)
     assert page.url == URL
-    assert page.title is not None
-    assert page.title.startswith("PNY CS1030 1TB M.2 NVMe PCIe Gen3 x4")
+    assert page.title == (
+        "PNY CS1030 1TB M.2 NVMe PCIe Gen3 x4, Read Speed 2100MB/s, Write Speed 1700MB/s "
+        "Internal Solid State Drive (SSD)"
+    )
     assert (page.rating, page.rating_count, page.review_count) == (Decimal("4.6"), 2426, 506)
     assert page.rating_histogram == {5: 83, 4: 9, 3: 4, 2: 1, 1: 3}
     assert (page.csrf_token, page.ajax_path, page.paging) == ("csrf-token", None, None)
@@ -48,8 +50,11 @@ def test_data_page(es: ProductsLocale) -> None:
     assert (review.id, review.rating, review.title) == ("R968WW8OAJ1ZH", 5, "Buena calidad/precio")
     assert (review.author, review.date, review.country) == ("Reviewer 1", datetime.date(2026, 11, 2), "Spain")
     assert (review.verified_purchase, review.variant) == (True, "Capacity: 250GB")
-    assert review.text is not None
-    assert review.text.startswith("Buen disco y con una muy buena relación calidad/precio")
+    assert review.text == (
+        "Buen disco y con una muy buena relación calidad/precio dentro del contexto de locura de precios de los SSD. "
+        "Lo he comprado para un Mac Mini que es muy exquisito con los NVMe y no me reconocía los NVMe chinacos que "
+        "tengo. Funciona muy bien y con unas temperaturas muy correctas."
+    )
     assert [review.helpful_count for review in page.reviews] == [0, 0, 0, 0, 1, 0, 0, 1, 1, 0]
 
 
