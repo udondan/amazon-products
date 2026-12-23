@@ -204,7 +204,8 @@ class ProductsClient:
 
         Amazon only shows them to a signed-in session. A page lists ten reviews, and a button on it loads the next
         ten: it posts a form, the one request of this client that is no ``GET``, see
-        :data:`~amazon_products.pages.READ_ONLY_FORMS`.
+        :data:`~amazon_products.pages.READ_ONLY_FORMS`. On sites whose page builds its reviews from JSON, such as
+        amazon.es, the next ten are loaded as JSON with a ``GET``.
 
         :param filters: The filters and the order of the reviews.
         :param pages: The most pages of reviews to load.

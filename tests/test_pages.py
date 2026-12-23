@@ -57,6 +57,8 @@ def test_default_failed_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
         f"{DE_BASE_URL}/gp/product/ajax/aodAjaxMain?pageno=2&asin=0735211299&filters=%7B%22all%22%3Atrue%7D",
         f"{DE_BASE_URL}/sp?seller=A2PGPJL0BBLHLX",
         f"{DE_BASE_URL}/sp?ie=UTF8&seller=A2PGPJL0BBLHLX&asin=B0DXDTX47W",
+        f"{DE_BASE_URL}/portal/customer-reviews/ajax/reviews/get/?asin=B0DXDTX47W&pageNumber=2&nextPageToken=x",
+        f"{DE_BASE_URL}/portal/customer-reviews/ajax/reviews/get/?pageNumber=2&asin=B0DXDTX47W",
     ],
 )
 def test_read_only_urls(loader: PageLoader, mock: responses.RequestsMock, url: str) -> None:
@@ -86,6 +88,12 @@ def test_read_only_urls(loader: PageLoader, mock: responses.RequestsMock, url: s
         f"{DE_BASE_URL}/sp?sellers=A2PGPJL0BBLHLX",
         f"{DE_BASE_URL}/sp/x?seller=A2PGPJL0BBLHLX",
         f"{DE_BASE_URL}/gp/aag/main?seller=A2PGPJL0BBLHLX",
+        f"{DE_BASE_URL}/portal/customer-reviews/ajax/reviews/get/",
+        f"{DE_BASE_URL}/portal/customer-reviews/ajax/reviews/get/?pageNumber=2",
+        f"{DE_BASE_URL}/portal/customer-reviews/ajax/reviews/get/?asin=B0DXDTX47",
+        f"{DE_BASE_URL}/portal/customer-reviews/ajax/reviews/get/?asin=B0DXDTX47W#top",
+        f"{DE_BASE_URL}/portal/customer-reviews/ajax/reviews/get/ref=x?asin=B0DXDTX47W",
+        f"{DE_BASE_URL}/portal/customer-reviews/ajax/helpful-vote/submit?asin=B0DXDTX47W",
     ],
 )
 def test_refuses_other_urls(loader: PageLoader, mock: responses.RequestsMock, url: str) -> None:

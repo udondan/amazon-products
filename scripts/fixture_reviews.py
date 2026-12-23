@@ -3,11 +3,13 @@ and the reviewers of any page, see ``extract_fixtures.py``."""
 
 import json
 import re
+from typing import Any
 
 from bs4 import BeautifulSoup, Tag
 from fixture_clean import HTML_PARSER, clean
 
 from amazon_products.parse import selectors
+from amazon_products.parse.review_data import script_data
 from amazon_products.parse.reviews import STREAM_SEPARATOR
 
 #: The parts of the page of all reviews the parser reads, besides the reviews and the button to the next page
@@ -26,6 +28,22 @@ REVIEW_BY = re.compile(r"(\breview by ).+", re.IGNORECASE)
 CSRF_PLACEHOLDER = "csrf-token"
 #: The placeholder of the position of the next page of reviews, e.g. ``page-2-token``
 PAGE_POSITION_PLACEHOLDER = "page-{number}-token"
+#: The number and the position of the next page, in the path a page that builds its reviews from JSON requests it with
+DATA_PAGE_NUMBER = re.compile(r"(?<=[?&]pageNumber=)\d+")
+DATA_POSITION = re.compile(r"(?<=[?&]nextPageToken=)[^&]*")
+#: The fields of the data of a page that builds its reviews from JSON that the parser reads
+RATINGS_FIELDS = ["summaryAvailable", "rating", "ratingCount", "histogram"]
+REVIEW_FIELDS = [
+    "id",
+    "authorDisplayName",
+    "rating",
+    "title",
+    "body",
+    "dateText",
+    "verifiedPurchase",
+    "variationText",
+    "helpfulCount",
+]
 #: The pictures of reviewers
 REVIEWER_AVATARS = ".a-profile-avatar"
 
@@ -90,6 +108,66 @@ def anonymize_paging(tag: Tag) -> None:
         state = json.loads(str(button["data-reviews-state-param"]))
         state["nextPageToken"] = PAGE_POSITION_PLACEHOLDER.format(number=state["pageNumber"])
         button["data-reviews-state-param"] = json.dumps(state)
+
+
+def extract_data_page(raw: BeautifulSoup, body: Tag) -> None:
+    """The page of all reviews that builds its reviews from JSON: its two scripts with the data the parser reads."""
+    scripts = [selectors.REVIEWS_DATA, selectors.REVIEWS_HOST_DATA]
+    data, host = (script_data(raw, selector) for selector in scripts)
+    for selector, value in zip(scripts, reduce_data(data, host), strict=True):
+        script = Tag(name="script", attrs={"type": "application/json", "id": selector.partition("#")[2]})
+        # As Amazon does, so that no text can end the script
+        script.string = json.dumps(value, ensure_ascii=False, indent=1).replace("<", "\\u003c")
+        body.append(script)
+
+
+def extract_data(text: str) -> str:
+    """A later page of the reviews built from JSON, with the data the parser reads."""
+    page = json.loads(text)
+    data, host = reduce_data(page["payload"], page.get("host"))
+    return json.dumps({"payload": data, "host": host}, ensure_ascii=False, indent=1) + "\n"
+
+
+def reduce_data(data: dict[str, Any], host: Any) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The data the parser reads, with placeholders for the reviewers, the token and the position of the next page.
+
+    Only the list of reviews is required, as in the parser. What else the page does not have is left out.
+    """
+    review_list = data["reviewList"]
+    reviews = []
+    for number, review in enumerate((review for review in review_list["reviews"] if isinstance(review, dict)), 1):
+        kept = pick(review, REVIEW_FIELDS)
+        if "authorDisplayName" in kept:
+            kept["authorDisplayName"] = f"Reviewer {number}" if text_in(kept, "authorDisplayName") else None
+        reviews.append(kept | {"images": [pick(image, ["imageUrl"]) for image in review.get("images") or []]})
+    pagination = {}
+    # Without a next page there may be no path
+    if path := text_in(data.get("pagination"), "nextAjaxUrl"):
+        page_number = DATA_PAGE_NUMBER.search(path)
+        position = PAGE_POSITION_PLACEHOLDER.format(number=page_number[0] if page_number else "next")
+        pagination["nextAjaxUrl"] = DATA_POSITION.sub(position, path)
+    reduced = {
+        "product": pick(data.get("product"), ["productTitle"]),
+        "ratings": pick(data.get("ratings"), RATINGS_FIELDS),
+        "reviewList": {"reviews": reviews} | pick(review_list, ["reviewCountText"]),
+        "pagination": pagination,
+    }
+    return reduced, {"csrfToken": CSRF_PLACEHOLDER if text_in(host, "csrfToken") else ""}
+
+
+def pick(value: Any, fields: list[str]) -> dict[str, Any]:
+    """The fields of a value that it has, none if it is no object."""
+    return {field: value[field] for field in fields if field in value} if isinstance(value, dict) else {}
+
+
+def text_in(value: Any, field: str) -> str:
+    """The text of a field of a value, empty if it has none."""
+    text = pick(value, [field]).get(field)
+    return text if isinstance(text, str) else ""
+
+
+def is_data(text: str) -> bool:
+    return text.lstrip().startswith("{")
 
 
 def is_stream(text: str) -> bool:

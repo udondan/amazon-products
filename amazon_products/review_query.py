@@ -4,6 +4,9 @@ from urllib.parse import urlencode
 
 from amazon_products.models import ReviewFilters, ReviewsPaging
 
+#: The version of the data that :mod:`amazon_products.parse.review_data` reads, as the script of the page requests it.
+DATA_VERSION = {"arpContractVersion": "13", "arpMobileDetails": "1"}
+
 
 def review_parameters(filters: ReviewFilters) -> dict[str, str]:
     """The filters and the order as the page sends them, empty if not set."""
@@ -27,6 +30,11 @@ def reviews_url(base_url: str, asin: str, filters: ReviewFilters) -> str:
 def next_page_url(base_url: str, ajax_path: str, paging: ReviewsPaging) -> str:
     """The URL the button to the next page posts to, e.g. ``…/reviews/get/ref=cm_cr_arp_d_paging_btm_2``."""
     return f"{base_url}{ajax_path}ref={paging.reftag}"
+
+
+def next_data_url(base_url: str, path: str) -> str:
+    """The URL the page that builds its reviews from JSON requests its next page from, with the version of the data."""
+    return f"{base_url}{path}&{urlencode(DATA_VERSION)}"
 
 
 def next_page_form(asin: str, filters: ReviewFilters, paging: ReviewsPaging) -> dict[str, str]:

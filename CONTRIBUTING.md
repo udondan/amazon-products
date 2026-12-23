@@ -127,7 +127,8 @@ This writes every loaded page to the new directory `raw`, as `s_0.html`, `s_1.ht
 loaded. Some sites need a signed-in session (`login`), see [README.md](README.md#sign-in). Always capture into a new,
 empty directory. A product page (`product B0DXDTX47W`) is written as `B0DXDTX47W_0.html`, the pages of `offers` as
 `aodAjaxMain_0.html`, `aodAjaxMain_1.html` and so on, the first page of `reviews B0DXDTX47W --pages 2` (signed in) as
-`B0DXDTX47W_0.html` and its second page as `ref=cm_cr_arp_d_paging_btm_2_1.html`, and a seller profile (`seller A2PGPJL0BBLHLX`) as `sp_0.html`.
+`B0DXDTX47W_0.html` and its second page as `ref=cm_cr_arp_d_paging_btm_2_1.html` (as `index_0.html` if the site
+builds its reviews from JSON, as amazon.es does), and a seller profile (`seller A2PGPJL0BBLHLX`) as `sp_0.html`.
 Pages in the site's own language are captured with `--language native` and go into `tests/fixtures/<tld>/native/`.
 
 ### 2. Extract the fixtures
@@ -147,6 +148,8 @@ the button to the next page, anonymized as on a product page, and replaces the s
 customer ID and a token, by the path of the next pages and the placeholder token `csrf-token`, and the position of the next page by
 `page-2-token` and so on. A later page of reviews
 is a stream of JSON updates, not HTML; of it the script keeps the reviews and the button to the page after it. Of a
+page that builds its reviews from JSON, and of its later pages, it keeps the fields of that JSON that the parser reads,
+with the same placeholders. Of a
 page of offers it keeps the title, the offer count and the offers. Of a seller profile it
 keeps the parts listed in `SELLER_PARTS`, replaces the names in the feedback by `Customer 1`, `Customer 2` and so
 on (in English "By … on" and German "Von … am" bylines; a byline in another form is replaced as a whole), and e-mail addresses and phone numbers, which may be those of a person, by placeholders. The seller IDs in the

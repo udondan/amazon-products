@@ -5,8 +5,8 @@ The fixture scripts only keep what they recognize, so this scan looks for what i
 phone numbers, order and session numbers, customer IDs, names after "Hello", "Deliver to" or "review by", postcodes
 next to a town, product names in links, per-session values (e.g. ``anti-csrftoken-a2z``, ``sbo``, ``pd_rd_w``) in a
 query, in JSON and in class names, and promotion IDs. Streams of updates of a page (JSON arrays separated by ``&&&``)
-are scanned as the HTML they hold. It cannot be complete and reports false positives, so it only warns. Always check
-the pages yourself as well.
+are scanned as the HTML they hold. Of JSON, a page of its own or in a script of a page, every text is scanned. It
+cannot be complete and reports false positives, so it only warns. Always check the pages yourself as well.
 
 Findings are printed masked, never in full, so the output can be shared.
 
@@ -16,14 +16,13 @@ Usage:
 """
 
 import argparse
-import json
 import re
 import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import NamedTuple
 
-from bs4 import BeautifulSoup
+from page_texts import page_texts
 
 #: Placeholders for personal data that fixtures may use instead of real values
 FAKE_VALUES = {
@@ -108,30 +107,9 @@ def mask(value: str) -> str:
     return f"{value[:2]}…({len(value)} chars)"
 
 
-def _texts(html: str) -> Iterator[str]:
-    """The visible text and the attribute values, without scripts and styles, whose numbers are mostly IDs."""
-    soup = BeautifulSoup(html, "html.parser")
-    for tag in soup(["script", "style"]):
-        tag.decompose()
-    yield re.sub(r"\s+", " ", soup.get_text(" "))
-    for tag in soup.find_all(True):
-        for value in tag.attrs.values():
-            yield " ".join(value) if isinstance(value, list) else str(value)
-
-
-def _unstream(text: str) -> str:
-    """The HTML of a stream of updates of a page (JSON arrays separated by ``&&&``), or ``text`` if it is none."""
-    chunks = [chunk.strip() for chunk in text.split("&&&") if chunk.strip()]
-    try:
-        commands = [json.loads(chunk) for chunk in chunks]
-    except ValueError:
-        return text
-    return "\n".join(str(part) for command in commands if isinstance(command, list) for part in command)
-
-
 def scan(html: str) -> list[Finding]:
     findings: dict[tuple[str, str], Finding] = {}
-    for text in _texts(_unstream(html)):
+    for text in page_texts(html):
         matches = list(_matches(text))
         spans = [match.span(match.lastindex or 0) for _, _, match in matches]
         for kind, value, match in matches:
@@ -179,7 +157,8 @@ _NOT_PERSONAL: dict[str, Callable[[str, str, str], bool]] = {
     ),
     "name": lambda value, whole, before: value.split()[0] in NOT_NAMES,
     ORDER_NUMBER: lambda value, whole, before: set(value) <= {"0", "-"},
-    SESSION_VALUE: lambda value, whole, before: value == "REDACTED",
+    # The placeholders of the fixtures
+    SESSION_VALUE: lambda value, whole, before: value in {"REDACTED", "csrf-token"},
     # A year before a word, or the fake card digits before a word
     "postcode and town": lambda value, whole, before: re.match(r"(?:19|20)\d\d\b|1234\b", whole) is not None,
 }

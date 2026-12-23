@@ -17,15 +17,16 @@ The names of the reviewers are replaced by ``Reviewer 1``, ``Reviewer 2`` and so
 
 Of a page of all offers (one with ``#aod-container``): the title, the offer count and the offers, without the hidden
 fields of the add-to-cart buttons. Of the profile of a seller (one with ``#seller-name``): the parts of
-:data:`SELLER_PARTS`. The names in the feedback bylines are replaced by ``Customer 1``, ``Customer 2`` and so on,
-and e-mail addresses and phone numbers, which may be those of a person, by placeholders.
+``SELLER_PARTS`` in ``fixture_seller.py``. The names in the feedback bylines are replaced by ``Customer 1``,
+``Customer 2`` and so on, and e-mail addresses and phone numbers, which may be those of a person, by placeholders.
 
 Of the page of all reviews of a product (one with ``#cm_cr-review_list``): the parts of :data:`REVIEWS_PARTS`, the
 reviews and the button to the next page. The settings of the page, which hold the customer's ID and a token, are
 replaced by the path of the next pages and the placeholder token ``csrf-token``, and the position of the next page in
 its button by ``page-2-token`` and so on. A later page of reviews (a stream of
 JSON updates separated by ``&&&``, not HTML) keeps only the reviews it appends and the button to the page after it.
-The reviewers are anonymized as on a product page.
+The reviewers are anonymized as on a product page. Of a page that builds its reviews from JSON (one with
+``#arp-bootstrap``) and its later pages (JSON), only the fields the parser reads are kept, with the same placeholders.
 
 Scripts, styles, comments and all attributes the parser does not read are dropped. Links keep their path without
 the product name and only the query parameters the parser reads (``k``, ``i``, ``rh``, ``s``, ``page``, ``node``,
@@ -43,14 +44,22 @@ Usage:
 
 import argparse
 import json
-import re
 import sys
 from pathlib import Path
 
 from bs4 import BeautifulSoup, Tag
 from fixture_clean import HTML_PARSER, clean
-from fixture_reviews import anonymize_reviewers, extract_reviews, extract_stream, is_stream
-from privacy_scan import CHECKS, report
+from fixture_reviews import (
+    anonymize_reviewers,
+    extract_data,
+    extract_data_page,
+    extract_reviews,
+    extract_stream,
+    is_data,
+    is_stream,
+)
+from fixture_seller import extract_seller
+from privacy_scan import report
 
 from amazon_products.parse import selectors
 
@@ -100,25 +109,6 @@ PRODUCT_PARTS = [
 PRODUCT_LISTS = [selectors.PRODUCT_VARIATIONS, selectors.PRODUCT_REVIEW]
 #: The parts of a page of offers the parser reads, besides the offers
 OFFERS_PARTS = [selectors.OFFERS_TITLE, selectors.OFFERS_TOTAL]
-#: The parts of the profile of a seller the parser reads
-SELLER_PARTS = [
-    selectors.SELLER_NAME,
-    selectors.SELLER_SUMMARY,
-    *selectors.SELLER_RATINGS.values(),
-    "#seller-feedback-summary-histogram",
-    selectors.SELLER_PHONE,
-    "#page-section-detail-seller-info",
-    "#feedback-table",
-]
-#: The name of the customer in the byline of a rating of a seller, e.g. "By Jane on December 7, 2026." or
-#: "Von Jane am 7. Dezember 2026."
-FEEDBACK_AUTHOR_RE = re.compile(r"^(\s*(?:By|Von)\s+).+?(\s+(?:on|am)\s+)")
-#: The contacts of a seller, which may be those of a person, and the placeholders they are replaced by
-SELLER_CONTACTS = [
-    (dict(CHECKS)["e-mail address"], "seller@example.com"),
-    (dict(CHECKS)["phone number"], "+00 000000000"),
-    (dict(CHECKS)["North American phone number"], "+00 000000000"),
-]
 
 
 def extract(html: str) -> str:
@@ -127,28 +117,37 @@ def extract(html: str) -> str:
     body = page.body
     if body is None:
         raise ValueError("The new page has no body")
-    if raw.select_one(selectors.REVIEWS_LIST) is not None and raw.select_one(selectors.PRODUCT_TITLE) is None:
-        extract_reviews(raw, body)
-        return page.decode(formatter="html5")
-    if raw.select_one(selectors.PRODUCT_TITLE) is not None:
+    if raw.select_one(selectors.REVIEWS_DATA) is not None:
+        extract_data_page(raw, body)
+    elif raw.select_one(selectors.PRODUCT_TITLE) is not None:
         extract_product(raw, body)
-        return page.decode(formatter="html5")
-    if raw.select_one(selectors.OFFERS_CONTAINER) is not None:
+    elif raw.select_one(selectors.REVIEWS_LIST) is not None:
+        extract_reviews(raw, body)
+    elif raw.select_one(selectors.OFFERS_CONTAINER) is not None:
         extract_offers(raw, body)
-        return page.decode(formatter="html5")
-    if raw.select_one(selectors.SELLER_NAME) is not None:
+    elif raw.select_one(selectors.SELLER_NAME) is not None:
         extract_seller(raw, body)
-        return page.decode(formatter="html5")
+    else:
+        extract_search(raw, body)
+    return page.decode(formatter="html5")
+
+
+def extract_page(text: str) -> str:
+    if is_data(text):
+        return extract_data(text)
+    return extract_stream(text) if is_stream(text) else extract(text)
+
+
+def extract_search(raw: BeautifulSoup, body: Tag) -> None:
     for selector in PARTS:
         if (part := raw.select_one(selector)) is not None:
             body.append(clean(part))
-    slot = page.new_tag("div", attrs={"class": "s-main-slot"})
+    slot = Tag(name="div", attrs={"class": "s-main-slot"})
     for item in raw.select(selectors.SEARCH_RESULT):
         slot.append(clean(item))
     if (next_page := raw.select_one(selectors.SEARCH_NEXT_PAGE)) is not None:
         slot.append(clean(next_page))
     body.append(slot)
-    return page.decode(formatter="html5")
 
 
 def extract_product(raw: BeautifulSoup, body: Tag) -> None:
@@ -169,23 +168,6 @@ def extract_offers(raw: BeautifulSoup, body: Tag) -> None:
     for offer in raw.select(selectors.OFFERS):
         container.append(clean(offer))
     body.append(container)
-
-
-def extract_seller(raw: BeautifulSoup, body: Tag) -> None:
-    for selector in SELLER_PARTS:
-        if (part := raw.select_one(selector)) is not None:
-            body.append(clean(part))
-    for number, byline in enumerate(body.select(selectors.SELLER_FEEDBACK_AUTHOR), 1):
-        text = byline.get_text(" ", strip=True)
-        # A byline in an unknown format is replaced as a whole, so no name can survive
-        anonymized, count = FEEDBACK_AUTHOR_RE.subn(rf"\g<1>Customer {number}\g<2>", text)
-        byline.string = anonymized if count else f"Customer {number}"
-    for text in body.find_all(string=True):
-        replaced = str(text)
-        for pattern, placeholder in SELLER_CONTACTS:
-            replaced = pattern.sub(placeholder, replaced)
-        if replaced != text:
-            text.replace_with(replaced)
 
 
 def cookie_values() -> set[str]:
@@ -211,7 +193,7 @@ def main() -> None:
         if not separator:
             parser.error(f"{pair!r} is not RAW:FIXTURE")
         text = Path(raw).read_text(encoding="utf-8")
-        html = extract_stream(text) if is_stream(text) else extract(text)
+        html = extract_page(text)
         if leaked := [value for value in secrets if value in html]:
             print(f"FAIL {fixture}: {len(leaked)} values of the cookie jars survived, nothing written")
             failed = True

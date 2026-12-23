@@ -22,6 +22,8 @@ TEXT_HTML_UTF8 = "text/html;charset=UTF-8"
 DE_DOMAIN = "amazon.de"
 DE_BASE_URL = "https://www.amazon.de"
 COM_BASE_URL = "https://www.amazon.com"
+ES_DOMAIN = "amazon.es"
+ES_BASE_URL = "https://www.amazon.es"
 #: The first results page of "usb c kabel" on amazon.de, 22 results of "over 20,000", with a next page.
 DE_SEARCH = "de/search.html"
 #: The second results page of "usb c kabel" on amazon.de.
@@ -69,6 +71,16 @@ DE_REVIEWS_FILTERED = "de/reviews-filtered.html"
 DE_REVIEWS_NONE = "de/reviews-none.html"
 #: The second page of :data:`DE_REVIEWS`, as its button loads it: a stream of updates with 10 reviews.
 DE_REVIEWS_PAGE_2 = "de/reviews-page-2.txt"
+#: The first page of the reviews of a PNY SSD on amazon.es, signed in, which builds them from JSON: 10 of 506, and the
+#: path of the next page.
+ES_REVIEWS = "es/reviews.html"
+ES_REVIEWS_ASIN = "B08M49JGKB"
+#: :data:`ES_REVIEWS` sorted by date and filtered by critical reviews: 10 of 78, one with pictures.
+ES_REVIEWS_FILTERED = "es/reviews-filtered.html"
+#: The second page of :data:`ES_REVIEWS`: JSON with 10 reviews.
+ES_REVIEWS_PAGE_2 = "es/reviews-page-2.json"
+ES_REVIEWS_URL = re.compile(re.escape(ES_BASE_URL) + r"/product-reviews/.*")
+ES_REVIEWS_DATA_URL = re.compile(re.escape(ES_BASE_URL) + r"/portal/customer-reviews/ajax/reviews/get/\?.*")
 DE_REVIEWS_URL = re.compile(re.escape(DE_BASE_URL) + r"/product-reviews/.*")
 DE_REVIEWS_AJAX_URL = re.compile(re.escape(DE_BASE_URL) + r"/portal/customer-reviews/ajax/reviews/get/.*")
 #: The values of the filters of :data:`DE_SEARCH`.
@@ -135,6 +147,11 @@ def de_native() -> ProductsLocale:
 @pytest.fixture(scope="session")
 def com() -> ProductsLocale:
     return get_locale("amazon.com")
+
+
+@pytest.fixture(scope="session")
+def es() -> ProductsLocale:
+    return get_locale(ES_DOMAIN)
 
 
 @pytest.fixture(autouse=True)
