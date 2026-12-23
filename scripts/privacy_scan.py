@@ -16,14 +16,13 @@ Usage:
 """
 
 import argparse
-import json
 import re
 import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import NamedTuple
 
-from bs4 import BeautifulSoup
+from page_texts import page_texts
 
 #: Placeholders for personal data that fixtures may use instead of real values
 FAKE_VALUES = {
@@ -108,56 +107,9 @@ def mask(value: str) -> str:
     return f"{value[:2]}…({len(value)} chars)"
 
 
-def _texts(html: str) -> Iterator[str]:
-    """The visible text, the attribute values and the texts in scripts with JSON, without other scripts and styles,
-    whose numbers are mostly IDs."""
-    soup = BeautifulSoup(html, "html.parser")
-    for tag in soup.find_all("script", type="application/json"):
-        yield from _json_texts(_json(tag.get_text()))
-    for tag in soup(["script", "style"]):
-        tag.decompose()
-    yield re.sub(r"\s+", " ", soup.get_text(" "))
-    for tag in soup.find_all(True):
-        for value in tag.attrs.values():
-            yield " ".join(value) if isinstance(value, list) else str(value)
-
-
-def _json(text: str) -> dict[str, Any] | None:
-    """The JSON object in ``text``, ``None`` if it is something else."""
-    try:
-        data = json.loads(text)
-    except ValueError:
-        return None
-    return data if isinstance(data, dict) else None
-
-
-def _json_texts(data: Any, key: str = "") -> Iterator[str]:
-    """Every text in ``data``, as ``key=text`` if it has a key, so that the checks see the names of the values."""
-    if isinstance(data, str):
-        text = re.sub(r"\s+", " ", data)
-        yield f"{key}={text}" if key else text
-    elif isinstance(data, dict):
-        for name, value in data.items():
-            yield from _json_texts(value, name)
-    elif isinstance(data, list):
-        for value in data:
-            yield from _json_texts(value)
-
-
-def _unstream(text: str) -> str:
-    """The HTML of a stream of updates of a page (JSON arrays separated by ``&&&``), or ``text`` if it is none."""
-    chunks = [chunk.strip() for chunk in text.split("&&&") if chunk.strip()]
-    try:
-        commands = [json.loads(chunk) for chunk in chunks]
-    except ValueError:
-        return text
-    return "\n".join(str(part) for command in commands if isinstance(command, list) for part in command)
-
-
 def scan(html: str) -> list[Finding]:
     findings: dict[tuple[str, str], Finding] = {}
-    data = _json(html)
-    for text in _texts(_unstream(html)) if data is None else _json_texts(data):
+    for text in page_texts(html):
         matches = list(_matches(text))
         spans = [match.span(match.lastindex or 0) for _, _, match in matches]
         for kind, value, match in matches:
