@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.2.2](https://github.com/udondan/amazon-products/compare/v0.2.1...v0.2.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* read the reviews of pages that build them from JSON ([#57](https://github.com/udondan/amazon-products/issues/57)) ([3ea1c49](https://github.com/udondan/amazon-products/commit/3ea1c4939937bbea993cfe57c21c113386bf4591))
+
+
+### Dependencies
+
+* **deps:** update dependency amazon-auth to v1.1.5 ([#58](https://github.com/udondan/amazon-products/issues/58)) ([dc49aa8](https://github.com/udondan/amazon-products/commit/dc49aa84e1f841d20bf8815085e44ddb7c81afc1))
+* **deps:** update dependency mcp to v2.4.0 ([#54](https://github.com/udondan/amazon-products/issues/54)) ([39cff1a](https://github.com/udondan/amazon-products/commit/39cff1af93d4147cea6e93c7a21276fbd93911c2))
+
 ## [0.2.1](https://github.com/udondan/amazon-products/compare/v0.2.0...v0.2.1) (2026-12-21)
 
 
