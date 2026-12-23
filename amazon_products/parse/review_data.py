@@ -25,7 +25,9 @@ def parse_reviews_data_page(soup: BeautifulSoup, url: str, locale: ProductsLocal
 
     :raises PageStructureError: If the data are no JSON or have no list of reviews.
     """
-    return _page(_script(soup, selectors.REVIEWS_DATA), _script(soup, selectors.REVIEWS_HOST_DATA), url, locale)
+    return _page(
+        script_data(soup, selectors.REVIEWS_DATA), script_data(soup, selectors.REVIEWS_HOST_DATA), url, locale
+    )
 
 
 def parse_reviews_data(text: str, url: str, locale: ProductsLocale) -> ReviewsPage:
@@ -83,7 +85,7 @@ def _review(review: dict[str, Any], locale: ProductsLocale) -> ProductReview:
     )
 
 
-def _script(soup: BeautifulSoup, selector: str) -> dict[str, Any]:
+def script_data(soup: BeautifulSoup, selector: str) -> dict[str, Any]:
     """The data of a script of the page, empty if the page does not have it or it is no JSON."""
     script = soup.select_one(selector)
     try:

@@ -9,6 +9,7 @@ from bs4 import BeautifulSoup, Tag
 from fixture_clean import HTML_PARSER, clean
 
 from amazon_products.parse import selectors
+from amazon_products.parse.review_data import script_data
 from amazon_products.parse.reviews import STREAM_SEPARATOR
 
 #: The parts of the page of all reviews the parser reads, besides the reviews and the button to the next page
@@ -120,21 +121,14 @@ def extract_data_page(raw: BeautifulSoup, body: Tag) -> None:
         body.append(script)
 
 
-def script_data(raw: BeautifulSoup, selector: str) -> dict[str, Any]:
-    """The data of a script with JSON, empty if the page does not have it."""
-    script = raw.select_one(selector)
-    data: dict[str, Any] = json.loads(script.string or "{}") if script is not None else {}
-    return data
-
-
 def extract_data(text: str) -> str:
     """A later page of the reviews built from JSON, with the data the parser reads."""
     page = json.loads(text)
-    data, host = reduce_data(page["payload"], page.get("host") or {})
+    data, host = reduce_data(page["payload"], page.get("host"))
     return json.dumps({"payload": data, "host": host}, ensure_ascii=False, indent=1) + "\n"
 
 
-def reduce_data(data: dict[str, Any], host: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+def reduce_data(data: dict[str, Any], host: Any) -> tuple[dict[str, Any], dict[str, Any]]:
     """The data the parser reads, with placeholders for the reviewers, the token and the position of the next page.
 
     Only the list of reviews is required, as in the parser. What else the page does not have is left out.
@@ -143,12 +137,12 @@ def reduce_data(data: dict[str, Any], host: dict[str, Any]) -> tuple[dict[str, A
     reviews = []
     for number, review in enumerate((review for review in review_list["reviews"] if isinstance(review, dict)), 1):
         kept = pick(review, REVIEW_FIELDS)
-        if kept.get("authorDisplayName"):
-            kept["authorDisplayName"] = f"Reviewer {number}"
+        if "authorDisplayName" in kept:
+            kept["authorDisplayName"] = f"Reviewer {number}" if text_in(kept, "authorDisplayName") else None
         reviews.append(kept | {"images": [pick(image, ["imageUrl"]) for image in review.get("images") or []]})
-    pagination = pick(data.get("pagination"), ["nextAjaxUrl"])
+    pagination = {}
     # Without a next page there may be no path
-    if path := pagination.get("nextAjaxUrl"):
+    if path := text_in(data.get("pagination"), "nextAjaxUrl"):
         page_number = DATA_PAGE_NUMBER.search(path)
         position = PAGE_POSITION_PLACEHOLDER.format(number=page_number[0] if page_number else "next")
         pagination["nextAjaxUrl"] = DATA_POSITION.sub(position, path)
@@ -158,12 +152,18 @@ def reduce_data(data: dict[str, Any], host: dict[str, Any]) -> tuple[dict[str, A
         "reviewList": {"reviews": reviews} | pick(review_list, ["reviewCountText"]),
         "pagination": pagination,
     }
-    return reduced, {"csrfToken": CSRF_PLACEHOLDER if host.get("csrfToken") else ""}
+    return reduced, {"csrfToken": CSRF_PLACEHOLDER if text_in(host, "csrfToken") else ""}
 
 
 def pick(value: Any, fields: list[str]) -> dict[str, Any]:
     """The fields of a value that it has, none if it is no object."""
     return {field: value[field] for field in fields if field in value} if isinstance(value, dict) else {}
+
+
+def text_in(value: Any, field: str) -> str:
+    """The text of a field of a value, empty if it has none."""
+    text = pick(value, [field]).get(field)
+    return text if isinstance(text, str) else ""
 
 
 def is_data(text: str) -> bool:
