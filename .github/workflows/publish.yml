@@ -38,6 +38,7 @@ jobs:
       contents: read
     outputs:
       version: ${{ steps.check.outputs.version }}
+      latest: ${{ steps.check.outputs.latest }}
       pypi: ${{ steps.pypi.outputs.published }}
     steps:
       - name: Check the tag
@@ -51,6 +52,9 @@ jobs:
           fi
           gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --silent
           echo "version=${TAG#v}" >>"$GITHUB_OUTPUT"
+          # Only the newest release moves the floating image tags.
+          latest=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          echo "latest=$([[ $latest == "$TAG" ]] && echo true || echo false)" >>"$GITHUB_OUTPUT"
 
       - name: Look for the version on PyPI
         id: pypi
@@ -178,7 +182,7 @@ jobs:
 
       # Release tag v1.2.3 → 1.2.3, 1.2, 1 and latest. The tags come from the
       # release tag, not from github.ref, so they also work when started by
-      # hand.
+      # hand. An older release, finished by hand, only gets its version tag.
       - id: meta
         if: steps.existing.outputs.digest == ''
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
@@ -189,9 +193,9 @@ jobs:
           flavor: latest=false
           tags: |
             type=semver,pattern={{version}},value=${{ env.TAG }}
-            type=semver,pattern={{major}}.{{minor}},value=${{ env.TAG }}
-            type=semver,pattern={{major}},value=${{ env.TAG }}
-            type=raw,value=latest
+            type=semver,pattern={{major}}.{{minor}},value=${{ env.TAG }},enable=${{ needs.tag.outputs.latest == 'true' }}
+            type=semver,pattern={{major}},value=${{ env.TAG }},enable=${{ needs.tag.outputs.latest == 'true' }}
+            type=raw,value=latest,enable=${{ needs.tag.outputs.latest == 'true' }}
 
       - id: push
         if: steps.existing.outputs.digest == ''
