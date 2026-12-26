@@ -124,6 +124,17 @@ jobs:
           DIGEST: ${{ steps.push.outputs.digest }}
         run: cosign sign --yes "udondan/amazon-products@${DIGEST}"
 
+      # The README is larger than the 25,000 bytes Docker Hub allows, so the
+      # page has its own file. Needs a token with the Read, Write, Delete scope.
+      - name: Update the Docker Hub description
+        uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa # v5.0.0
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          repository: udondan/amazon-products
+          short-description: "MCP server and CLI to search Amazon: products, offers, reviews and sellers as JSON. Read-only."
+          readme-filepath: ./DOCKERHUB.md
+
   # Lists the server in the MCP Registry as io.github.udondan/amazon-products,
   # once the package is on PyPI. The registry checks the mcp-name comment in the
   # README of the PyPI package. Login via GitHub OIDC, so no token is stored.

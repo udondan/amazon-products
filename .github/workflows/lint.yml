@@ -43,7 +43,7 @@ jobs:
         env:
           # Authenticated requests to GitHub links are not rate limited as quickly.
           GITHUB_TOKEN: ${{ github.token }}
-        run: lychee --config lychee.toml --no-progress README.md
+        run: lychee --config lychee.toml --no-progress README.md DOCKERHUB.md
 
   yaml:
     runs-on: ubuntu-latest

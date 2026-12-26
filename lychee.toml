@@ -1,4 +1,4 @@
-# Checks the links of README.md (see .github/workflows/lint.yml).
+# Checks the links of README.md and DOCKERHUB.md (see .github/workflows/lint.yml).
 
 cache = true
 max_cache_age = "1d"
