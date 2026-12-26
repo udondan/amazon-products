@@ -217,10 +217,14 @@ jobs:
         run: cosign sign --yes "udondan/amazon-products@${DIGEST}"
 
   # The README is larger than the 25,000 bytes Docker Hub allows, so the page
-  # has its own file. Needs a token with the Read, Write, Delete scope.
+  # has its own file. Needs a token with the Read, Write, Delete scope. Only
+  # the newest release sets it, not an older one finished by hand.
   docker-description:
     name: Docker Hub description
-    needs: docker
+    needs:
+      - tag
+      - docker
+    if: needs.tag.outputs.latest == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment:
@@ -235,7 +239,7 @@ jobs:
           persist-credentials: false
 
       # Releases up to v0.2.2 have no DOCKERHUB.md; a run started by hand for
-      # one of them takes the page of the commit it runs on.
+      # v0.2.2 takes the page of the commit it runs on.
       - name: Take the page of this commit if the tag has none
         if: hashFiles('DOCKERHUB.md') == ''
         run: |
