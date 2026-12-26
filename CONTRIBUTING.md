@@ -91,7 +91,7 @@ outside the repository.
 
 A change that touches what other documents describe updates them in the same change: `SECURITY.md` (what is read,
 sent and stored), `docker-mcp.yml` (the server definition of the Docker MCP Toolkit) and `DOCKERHUB.md`.
-`DOCKERHUB.md` is the page on Docker Hub, which the publish workflow sets on every release: its quick start, commands,
+`DOCKERHUB.md` is the page on Docker Hub, which the publish workflow sets with each newest release: its quick start, commands,
 variables, MCP tools and tags follow the README. Docker Hub takes at most 25,000 bytes, and every link uses an absolute
 URL.
 

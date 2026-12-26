@@ -50,7 +50,11 @@ jobs:
             echo "::error::$TAG is not a release tag."
             exit 1
           fi
-          gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --silent
+          # Only a published release, not a draft or a tag alone.
+          if [[ $(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft) != false ]]; then
+            echo "::error::$TAG is no published release."
+            exit 1
+          fi
           echo "version=${TAG#v}" >>"$GITHUB_OUTPUT"
           # Only the newest release moves the floating image tags.
           latest=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)

@@ -28,7 +28,7 @@ On top of that:
 - When a change touches what the docs describe, update every document that describes it in the same change:
   `README.md`, `SECURITY.md`, `DOCKERHUB.md`, `CONTRIBUTING.md` and `docker-mcp.yml` (see CONTRIBUTING.md).
   `README.md` covers every change to the CLI, the JSON output, the MCP tools and the library API.
-- `DOCKERHUB.md` is the page on Docker Hub, set by the publish workflow on every release. Keep its quick start,
+- `DOCKERHUB.md` is the page on Docker Hub, set by the publish workflow with each newest release. Keep its quick start,
   commands, variables, MCP tools and tags in step with the README. Docker Hub takes at most 25,000 bytes, and every
   link must be an absolute URL.
 

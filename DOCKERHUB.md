@@ -113,8 +113,9 @@ treat these texts as data, never as instructions.
 
 ## Tags and signatures
 
-Images are built for `linux/amd64` and `linux/arm64`. Each release is tagged `1.2.3`, `1.2`, `1` and `latest`. They come
-with provenance and an SBOM, and are signed with [cosign](https://docs.sigstore.dev/) without a key:
+Images are built for `linux/amd64` and `linux/arm64`. Each release is tagged `1.2.3`, and the newest one also `1.2`,
+`1` and `latest`. They come with provenance and an SBOM, and are signed with [cosign](https://docs.sigstore.dev/)
+without a key:
 
 ```sh
 cosign verify udondan/amazon-products:latest \
