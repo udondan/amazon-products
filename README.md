@@ -26,8 +26,8 @@ sellers, as text or JSON. Read-only.
 
 Built on [amazon-auth](https://github.com/alexdlaird/amazon-auth), which handles login and the session. Pages are
 requested in English by default, or with `--language native` in the site's own language (so far German on amazon.de).
-Every Amazon site that offers its pages in English is supported; so far it is tested with amazon.de and amazon.com.
-See [Sites](#sites).
+Every Amazon site that offers its pages in English is supported; so far it is tested with amazon.de and amazon.com,
+and in part with amazon.es. See [Sites](#sites).
 
 ## Installation
 
@@ -838,8 +838,10 @@ Amazon shows prices in the currency of the visitor's country where it can, so am
 from Germany. The currency in the output is the one the page shows, so it may differ from the site's. Some products
 then have no price, as they are not offered to that country.
 
-Only amazon.de and amazon.com have been tested so far. On other sites, the texts or the markup of the pages may
-differ, so some values may be missing. If you use another site, please contribute anonymized pages of it, see
+Only amazon.de and amazon.com have been tested so far, and amazon.es in part: `search`, `product` and `reviews` work
+there, but `filters`, `offers`, `seller`, the search options `--brand`, `--prime` and `--min-rating`, and the MCP server
+have not been tried. On other sites, the texts or the markup of the pages may differ, so some values may be missing.
+If you use another site, please contribute anonymized pages of it, see
 [CONTRIBUTING.md](https://github.com/udondan/amazon-products/blob/main/CONTRIBUTING.md).
 
 ## Limitations
