@@ -17,3 +17,4 @@ dist/*.tar.gz
 coverage.xml
 **/__pycache__/
 **/*.egg-info/
+DOCKERHUB.md
