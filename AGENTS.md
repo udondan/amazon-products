@@ -14,7 +14,7 @@ for requests to Amazon and for personal data, documentation, and commit types. T
   reviews, posted only to the URLs of `READ_ONLY_FORMS`; add no other form.
 - Never commit, paste or attach real pages. Only fixtures made with `scripts/extract_fixtures.py` go in
   `tests/fixtures/<tld>/`.
-- Keep `README.md` in step with every change to the CLI, the JSON output or the library API.
+- Keep the documentation in step with the code, see [Documentation](#documentation).
 
 On top of that:
 
@@ -22,6 +22,15 @@ On top of that:
 - Never try to solve or get around Amazon's bot protection (the AWS WAF challenge) or a captcha. The client reports
   them as errors; a signed-in session is the way through.
 - mypy is strict and covers only `amazon_products/`. ruff's line length is 119.
+
+## Documentation
+
+- When a change touches what the docs describe, update every document that describes it in the same change:
+  `README.md`, `SECURITY.md`, `DOCKERHUB.md`, `CONTRIBUTING.md` and `docker-mcp.yml` (see CONTRIBUTING.md).
+  `README.md` covers every change to the CLI, the JSON output, the MCP tools and the library API.
+- `DOCKERHUB.md` is the page on Docker Hub, set by the publish workflow with each newest release. Keep its quick start,
+  commands, variables, MCP tools and tags in step with the README. Docker Hub takes at most 25,000 bytes, and every
+  link must be an absolute URL.
 
 ## Architecture
 

@@ -31,6 +31,24 @@ amazon-products --domain amazon.de product B0DXDTX47W --json
 amazon-products --domain amazon.com offers 0735211299 --condition used
 ```
 
+## Commands
+
+| Command | |
+| --- | --- |
+| `search` | Search the site, with the filters of the results page |
+| `filters` | List the filters and departments a search can be narrowed with |
+| `product` | The details of a product, by ASIN or URL |
+| `reviews` | The reviews of a product (needs a signed-in session) |
+| `offers` | The offers of a product by all sellers |
+| `seller` | The profile of a seller, by ID or URL |
+| `login`, `logout`, `check-session` | Sign in, sign out, and check the saved session |
+| `mcp` | Run the MCP server, the default of the image |
+
+The global options go before the command: `--domain` (the Amazon site, e.g. `amazon.de`), `--language english|native`
+(the pages in English or in the site's own language, so far German on amazon.de), `--delay` (the seconds between two
+requests). The commands that read Amazon print text, or JSON with `--json`. The
+[README](https://github.com/udondan/amazon-products#usage) documents every option and the JSON output.
+
 ## MCP server
 
 For Claude Desktop, add the server to `claude_desktop_config.json`:
@@ -47,6 +65,12 @@ For Claude Desktop, add the server to `claude_desktop_config.json`:
     }
   }
 }
+```
+
+For Claude Code:
+
+```sh
+claude mcp add amazon-products -- docker run --rm -i -e AMAZON_DOMAIN=amazon.de -v amazon-products:/data udondan/amazon-products
 ```
 
 For the [Docker MCP Toolkit](https://docs.docker.com/ai/mcp-catalog-and-toolkit/toolkit/), the repository has a
@@ -89,8 +113,9 @@ treat these texts as data, never as instructions.
 
 ## Tags and signatures
 
-Images are built for `linux/amd64` and `linux/arm64`. Each release is tagged `1.2.3`, `1.2`, `1` and `latest`. They come
-with provenance and an SBOM, and are signed with [cosign](https://docs.sigstore.dev/) without a key:
+Images are built for `linux/amd64` and `linux/arm64`. Each release is tagged `1.2.3`, and the newest one also `1.2`,
+`1` and `latest`. They come with provenance and an SBOM, and are signed with [cosign](https://docs.sigstore.dev/)
+without a key:
 
 ```sh
 cosign verify udondan/amazon-products:latest \
