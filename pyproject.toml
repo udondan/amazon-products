@@ -1,6 +1,6 @@
 [project]
 name = "amazon-products"
-version = "0.2.2"
+version = "0.2.3"
 description = "Unofficial tool to search Amazon and read product details, offers, sellers and reviews as JSON (read-only)"
 readme = "README.md"
 license = "MIT"
