@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.4](https://github.com/udondan/amazon-products/compare/v0.2.3...v0.2.4) (2027-01-02)
+
+
+### Dependencies
+
+* **deps:** update dependency anyio to v4.17.0 ([#71](https://github.com/udondan/amazon-products/issues/71)) ([c9281f4](https://github.com/udondan/amazon-products/commit/c9281f451737610e68c75749c7835c0833573528))
+* **deps:** update dependency pillow to v13.1.0 [security] ([#73](https://github.com/udondan/amazon-products/issues/73)) ([cced928](https://github.com/udondan/amazon-products/commit/cced928cf28bb3baa04aa9acbfc166649e7c5102))
+
 ## [0.2.3](https://github.com/udondan/amazon-products/compare/v0.2.2...v0.2.3) (2026-12-27)
 
 
