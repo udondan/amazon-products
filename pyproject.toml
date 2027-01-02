@@ -17,7 +17,7 @@ classifiers = [
 ]
 dependencies = [
     "amazon-auth>=1.0.0,<2",
-    "anyio==4.16.0",
+    "anyio==4.17.0",
     "beautifulsoup4==4.15.0",
     "click==8.5.1",
     "mcp[cli]==2.4.1",
